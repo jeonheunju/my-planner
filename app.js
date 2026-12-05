@@ -1,16 +1,17 @@
 /* =========================================================
-   파스텔 플래너 — app
-   광고 없는 타임블록 · 집중 플래너 (localStorage 저장)
+   파스텔 플래너 — app v2
+   월간 달력(연속 일정 바) · 타임블록 · 집중 타이머 · 메모장
+   모든 데이터는 localStorage 에만 저장됩니다.
    ========================================================= */
 (function () {
   'use strict';
 
   /* ---------- 상수 ---------- */
-  var KEY = 'pastelPlanner.v1';
+  var KEY = 'pastelPlanner.v2';
+  var LEGACY_KEY = 'pastelPlanner.v1';
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
-  var COLORS = ['pink', 'mint', 'butter', 'lavender', 'peach'];
+  var COLORS = ['pink', 'orange', 'yellow', 'green', 'blue', 'purple'];
   var STICKERS = ['rabbit', 'star', 'heart', 'coffee', 'book', 'flame', 'sparkle', 'flower'];
-  var NOTE_COLORS = ['n-pink', 'n-mint', 'n-butter', 'n-lavender', 'n-peach', 'n-white'];
   var THEMES = [
     { id: 'strawberry', name: '딸기우유', dots: ['#FFD6E0', '#FFF0B8', '#FFFFFF'] },
     { id: 'mintchoco', name: '민트초코', dots: ['#D4F4E7', '#C9B8A8', '#FFFFFF'] },
@@ -46,9 +47,7 @@
     d.setDate(d.getDate() + n);
     return ymd(d);
   }
-  function dayDiff(a, b) {
-    return Math.round((parseYmd(b) - parseYmd(a)) / 86400000);
-  }
+  function dayDiff(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); }
   function uid() { return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4); }
   function minutesOf(hhmm) {
     if (!hhmm || typeof hhmm !== 'string') return NaN;
@@ -72,6 +71,15 @@
     var d = parseYmd(dateStr);
     return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DOW[d.getDay()] + ')';
   }
+  function fmtShort(dateStr) {
+    var d = parseYmd(dateStr);
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
   function icon(id, cls) {
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', cls || 'sticker');
@@ -86,84 +94,147 @@
   /* ---------- 상태 ---------- */
   function blankState() {
     return {
-      version: 1,
+      version: 2,
       theme: 'buttercream',
       sticker: 'pastel',
-      seeded: true,
       events: [],
       top3: {},
-      scratch: {},
-      dumps: [],
       notes: [],
+      dumps: [],
       focus: { preset: 25, total: 1500, remaining: 1500, running: false, endsAt: 0, log: {} }
     };
   }
 
-  function mkEvent(date, title, start, end, color, sticker) {
-    return { id: uid(), date: date, title: title, start: start, end: end, color: color, sticker: sticker, done: false };
+  function mkEvent(startDate, endDate, title, color, startTime, endTime, done) {
+    return {
+      id: uid(),
+      title: title,
+      startDate: startDate,
+      endDate: endDate || startDate,
+      startTime: startTime || '',
+      endTime: endTime || '',
+      color: COLORS.indexOf(color) >= 0 ? color : 'pink',
+      done: !!done
+    };
   }
 
+  /* 중립 예시 데이터 (개인 정보 없음) */
   function sampleState() {
     var t = todayStr();
     var s = blankState();
-    s.seeded = false;
     s.events = [
-      mkEvent(t, '아침 스트레칭 · 물 한 잔', '08:00', '08:30', 'mint', 'flower'),
-      mkEvent(t, '오전 집중 블록 · 책상 정리', '10:00', '11:30', 'pink', 'book'),
-      mkEvent(t, '영어 단어 10개 복습', '14:00', '15:00', 'butter', 'star'),
-      mkEvent(t, '저녁 산책 20분', '19:30', '19:50', 'lavender', 'heart')
+      mkEvent(t, addDays(t, 2), '주간 계획', 'purple'),
+      mkEvent(t, t, '집중 루틴', 'blue', '10:00', '11:00'),
+      mkEvent(t, t, '운동', 'pink', '19:00', '19:40'),
+      mkEvent(addDays(t, 1), addDays(t, 1), '장보기', 'green'),
+      mkEvent(addDays(t, 3), addDays(t, 3), '독서', 'yellow', '21:00', '22:00'),
+      mkEvent(addDays(t, 5), addDays(t, 7), '주말 정리', 'orange'),
+      mkEvent(addDays(t, 9), addDays(t, 9), '회의', 'blue', '14:00', '15:00')
     ];
     s.top3[t] = [
-      { id: uid(), text: '영어 단어 10개 복습', done: false },
-      { id: uid(), text: '책상 위 정리하기', done: false },
-      { id: uid(), text: '저녁 산책 20분', done: false }
+      { id: uid(), text: '집중 루틴 한 번', done: false },
+      { id: uid(), text: '운동 30분', done: false }
     ];
-    s.scratch[t] = [
-      { id: uid(), text: '주말 장보기 목록 적어 두기', createdAt: Date.now() },
-      { id: uid(), text: '읽고 싶은 책 한 권 메모', createdAt: Date.now() }
-    ];
-    s.dumps = [{ id: uid(), text: '우유랑 바나나 사기', createdAt: Date.now() }];
     s.notes = [
-      { id: uid(), text: '이번 주 장보기 메모\n우유 · 바나나 · 계란 · 두부', color: 'n-pink', pinned: true, sticker: 'star', updatedAt: Date.now() },
-      { id: uid(), text: '집중이 안 될 때\n타이머 10분만 켜 보기', color: 'n-mint', pinned: false, sticker: 'book', updatedAt: Date.now() - 1000 },
-      { id: uid(), text: '읽고 싶은 책 메모\n아주 작은 습관의 힘 · 3장부터', color: 'n-lavender', pinned: false, sticker: 'coffee', updatedAt: Date.now() - 2000 }
+      {
+        id: uid(),
+        text: '- [ ] 장보기 목록 정리\n- [x] 물 한 잔\n\n오늘은 집중 루틴부터 시작하기',
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      }
     ];
+    s.dumps = [{ id: uid(), text: '주말에 읽을 책 정해 두기', createdAt: Date.now() }];
     return s;
   }
 
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (!raw) return sampleState();
-      var parsed = JSON.parse(raw);
-      var base = blankState();
-      if (!parsed || typeof parsed !== 'object') return sampleState();
-      var st = Object.assign(base, parsed);
-      st.events = Array.isArray(parsed.events) ? parsed.events : [];
-      st.notes = Array.isArray(parsed.notes) ? parsed.notes : [];
-      st.dumps = Array.isArray(parsed.dumps) ? parsed.dumps : [];
-      st.top3 = parsed.top3 && typeof parsed.top3 === 'object' ? parsed.top3 : {};
-      st.scratch = parsed.scratch && typeof parsed.scratch === 'object' ? parsed.scratch : {};
-      st.focus = Object.assign(base.focus, parsed.focus || {});
-      st.focus.log = (parsed.focus && parsed.focus.log) || {};
-      if (THEMES.every(function (t) { return t.id !== st.theme; })) st.theme = 'buttercream';
-      if (STICKER_STYLES.every(function (t) { return t.id !== st.sticker; })) st.sticker = 'pastel';
-      return st;
-    } catch (e) {
-      return sampleState();
+  function normalizeState(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var st = blankState();
+    if (raw.theme && THEMES.some(function (t) { return t.id === raw.theme; })) st.theme = raw.theme;
+    if (raw.sticker && STICKER_STYLES.some(function (t) { return t.id === raw.sticker; })) st.sticker = raw.sticker;
+    st.top3 = raw.top3 && typeof raw.top3 === 'object' ? raw.top3 : {};
+    st.dumps = Array.isArray(raw.dumps) ? raw.dumps.filter(function (d) { return d && d.text; }) : [];
+    st.focus = Object.assign(st.focus, raw.focus || {});
+    st.focus.log = (raw.focus && raw.focus.log) || {};
+
+    var evs = Array.isArray(raw.events) ? raw.events : [];
+    st.events = evs.filter(function (e) { return e && (e.title || e.text); }).map(function (e) {
+      var sd = e.startDate || e.date || todayStr();
+      var ed = e.endDate || sd;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) sd = todayStr();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ed)) ed = sd;
+      if (dayDiff(sd, ed) < 0) ed = sd;
+      var stime = typeof e.startTime === 'string' ? e.startTime : (typeof e.start === 'string' ? e.start : '');
+      var etime = typeof e.endTime === 'string' ? e.endTime : (typeof e.end === 'string' ? e.end : '');
+      return {
+        id: e.id || uid(),
+        title: String(e.title || e.text || '일정').slice(0, 40),
+        startDate: sd,
+        endDate: ed,
+        startTime: /^\d{1,2}:\d{2}$/.test(stime) ? hhmm(minutesOf(stime)) : '',
+        endTime: /^\d{1,2}:\d{2}$/.test(etime) ? hhmm(minutesOf(etime)) : '',
+        color: COLORS.indexOf(e.color) >= 0 ? e.color : 'pink',
+        done: !!e.done
+      };
+    });
+
+    var notes = Array.isArray(raw.notes) ? raw.notes : [];
+    st.notes = notes.filter(function (n) { return n && typeof n.text === 'string'; }).map(function (n) {
+      return {
+        id: n.id || uid(),
+        text: n.text,
+        createdAt: n.createdAt || n.updatedAt || Date.now(),
+        updatedAt: n.updatedAt || Date.now()
+      };
+    });
+
+    // v1의 날짜별 자유 메모장(scratch)은 메모 한 장으로 옮겨 준다
+    if (raw.scratch && typeof raw.scratch === 'object') {
+      var lines = [];
+      Object.keys(raw.scratch).forEach(function (k) {
+        (Array.isArray(raw.scratch[k]) ? raw.scratch[k] : []).forEach(function (it) {
+          if (it && it.text) lines.push(String(it.text));
+        });
+      });
+      if (lines.length) {
+        var oldest = st.notes.length
+          ? Math.min.apply(null, st.notes.map(function (n) { return n.updatedAt || 0; })) - 1000
+          : Date.now();
+        st.notes.push({ id: uid(), text: lines.join('\n'), createdAt: oldest, updatedAt: oldest });
+      }
     }
+    return st;
   }
 
-  var state = load();
+  function readState() {
+    var out = null, legacy = false;
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) out = normalizeState(JSON.parse(raw));
+    } catch (e) { out = null; }
+    if (!out) {
+      try {
+        var old = localStorage.getItem(LEGACY_KEY);
+        if (old) {
+          out = normalizeState(JSON.parse(old));
+          if (out) legacy = true;
+        }
+      } catch (e) { out = null; }
+    }
+    return { state: out || sampleState(), legacy: legacy };
+  }
+
+  var boot = readState();
+  var state = boot.state;
   var selectedDate = todayStr();
   var tlDate = todayStr();
   var viewYM = (function () {
     var d = parseYmd(selectedDate);
     return { y: d.getFullYear(), m: d.getMonth() };
   })();
-  var noteQuery = '';
   var pendingConfirm = null;
   var audioCtx = null;
+  var currentTab = 'calendar';
 
   function save() {
     try {
@@ -176,19 +247,33 @@
   }
 
   /* ---------- 데이터 조회 ---------- */
-  function eventsFor(dateStr) {
-    return state.events.filter(function (e) { return e.date === dateStr; })
-      .sort(function (a, b) { return (minutesOf(a.start) || 0) - (minutesOf(b.start) || 0); });
+  function findEvent(id) {
+    return state.events.find(function (e) { return e.id === id; });
   }
-  function hasStickerEarly(evs) {
-    for (var i = 0; i < evs.length; i++) if (evs[i].sticker) return evs[i].sticker;
-    return null;
+  function eventsOn(dateStr) {
+    return state.events.filter(function (e) { return e.startDate <= dateStr && e.endDate >= dateStr; })
+      .sort(function (a, b) {
+        var at = a.startTime || '', bt = b.startTime || '';
+        if (at && !bt) return -1;
+        if (!at && bt) return 1;
+        if (at !== bt) return at < bt ? -1 : 1;
+        return a.title < b.title ? -1 : 1;
+      });
+  }
+  function eventsInRange(a, b) {
+    return state.events.filter(function (e) { return e.startDate <= b && e.endDate >= a; });
+  }
+  function evWhen(e) {
+    var span = e.startDate === e.endDate ? fmtShort(e.startDate) : fmtShort(e.startDate) + ' ~ ' + fmtShort(e.endDate);
+    var time = e.startTime ? (e.startTime + (e.endTime ? '~' + e.endTime : '')) : '종일';
+    return span + ' · ' + time;
   }
 
   /* ---------- 토스트 ---------- */
   var toastTimer = null;
   function toast(msg) {
     var t = $('#toast');
+    if (!t) return;
     t.textContent = msg;
     t.classList.add('is-show');
     clearTimeout(toastTimer);
@@ -201,64 +286,116 @@
     document.body.setAttribute('data-sticker', state.sticker);
   }
 
-  /* ---------- 헤더 ---------- */
   function renderHeader() {
     var d = new Date();
     $('#headerSub').textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DOW[d.getDay()] + ') · 오늘도 하나씩';
   }
 
-  /* ---------- 달력 ---------- */
-  function renderCalendar() {
-    var grid = $('#calGrid');
-    var y = viewYM.y, m = viewYM.m;
-    $('#calTitle').textContent = y + '년 ' + (m + 1) + '월';
+  /* =========================================================
+     월간 달력
+     ========================================================= */
+  function monthWeeks(y, m) {
     var first = new Date(y, m, 1);
     var startDow = first.getDay();
-    var daysInMonth = new Date(y, m + 1, 0).getDate();
-    var totalCells = Math.ceil((startDow + daysInMonth) / 7) * 7;
+    var dim = new Date(y, m + 1, 0).getDate();
+    var total = Math.ceil((startDow + dim) / 7) * 7;
+    var start = new Date(y, m, 1 - startDow);
+    var weeks = [];
+    for (var w = 0; w < total / 7; w++) {
+      var days = [];
+      for (var d = 0; d < 7; d++) {
+        var dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
+        days.push({ date: ymd(dt), num: dt.getDate(), inMonth: dt.getMonth() === m, dow: dt.getDay() });
+      }
+      weeks.push(days);
+    }
+    return weeks;
+  }
+
+  function renderCalendar() {
+    var box = $('#calWeeks');
+    if (!box) return;
+    var y = viewYM.y, m = viewYM.m;
+    $('#calTitle').textContent = y + '년 ' + (m + 1) + '월';
     var today = todayStr();
+    var monthStart = y + '-' + pad(m + 1) + '-01';
+    var monthEnd = y + '-' + pad(m + 1) + '-' + pad(new Date(y, m + 1, 0).getDate());
 
-    grid.innerHTML = '';
-    for (var i = 0; i < totalCells; i++) {
-      var dayNum = i - startDow + 1;
-      if (dayNum < 1 || dayNum > daysInMonth) {
-        var ph = el('div', 'cal-day is-empty');
-        grid.appendChild(ph);
-        continue;
-      }
-      var dateStr = y + '-' + pad(m + 1) + '-' + pad(dayNum);
-      var dow = new Date(y, m, dayNum).getDay();
-      var btn = el('button', 'cal-day');
-      btn.type = 'button';
-      btn.dataset.date = dateStr;
-      if (dateStr === today) btn.classList.add('is-today');
-      if (dateStr === selectedDate) btn.classList.add('is-selected');
-      btn.setAttribute('aria-label', (m + 1) + '월 ' + dayNum + '일 ' + DOW[dow] + '요일');
+    box.innerHTML = '';
+    monthWeeks(y, m).forEach(function (days) {
+      var row = el('div', 'cal-week');
 
-      var num = el('span', 'cal-num', dayNum);
-      if (dow === 0) num.classList.add('is-sun');
-      if (dow === 6) num.classList.add('is-sat');
-      btn.appendChild(num);
+      var cells = el('div', 'cal-cells');
+      days.forEach(function (d) {
+        var c = el('button', 'cal-cell');
+        c.type = 'button';
+        c.dataset.date = d.date;
+        c.dataset.act = 'open-day';
+        if (!d.inMonth) c.classList.add('is-out');
+        if (d.dow === 0) c.classList.add('is-sun');
+        if (d.dow === 6) c.classList.add('is-sat');
+        if (d.date === today) c.classList.add('is-today');
+        if (d.date === selectedDate) c.classList.add('is-sel');
+        c.appendChild(el('span', 'cal-dn', String(d.num)));
+        c.setAttribute('aria-label', (parseYmd(d.date).getMonth() + 1) + '월 ' + d.num + '일 ' + DOW[d.dow] + '요일');
+        cells.appendChild(c);
+      });
+      row.appendChild(cells);
 
-      var evs = eventsFor(dateStr);
-      var sticky = hasStickerEarly(evs);
-      if (sticky) {
-        var st = icon('s-' + sticky, 'sticker cal-sticker');
-        btn.appendChild(st);
-      }
-      var bars = el('span', 'cal-bars');
-      evs.slice(0, 3).forEach(function (e) {
-        var b = el('i', 'cal-bar c-' + (COLORS.indexOf(e.color) >= 0 ? e.color : 'pink'));
-        if (e.done) b.classList.add('is-done');
+      var weekStart = days[0].date, weekEnd = days[6].date;
+      var list = eventsInRange(weekStart, weekEnd).slice().sort(function (a, b) {
+        if (a.startDate !== b.startDate) return a.startDate < b.startDate ? -1 : 1;
+        var al = dayDiff(a.startDate, a.endDate), bl = dayDiff(b.startDate, b.endDate);
+        if (al !== bl) return bl - al;
+        return a.title < b.title ? -1 : 1;
+      });
+
+      var laneEnd = [];
+      var bars = el('div', 'cal-bars');
+      list.forEach(function (ev) {
+        var s = ev.startDate > weekStart ? ev.startDate : weekStart;
+        var e = ev.endDate < weekEnd ? ev.endDate : weekEnd;
+        var sCol = 0, eCol = 6;
+        for (var i = 0; i < 7; i++) { if (days[i].date === s) sCol = i; }
+        for (var j = 0; j < 7; j++) { if (days[j].date === e) eCol = j; }
+        var lane = 0;
+        while (lane < laneEnd.length && laneEnd[lane] >= sCol) lane++;
+        laneEnd[lane] = eCol;
+
+        var b = el('button', 'ev-bar c-' + ev.color);
+        b.type = 'button';
+        b.dataset.id = ev.id;
+        b.dataset.act = 'edit-ev';
+        b.style.setProperty('--s', sCol);
+        b.style.setProperty('--e', eCol + 1);
+        b.style.setProperty('--lane', lane);
+        if (ev.startDate < s) b.classList.add('cont-l');
+        if (ev.endDate > e) b.classList.add('cont-r');
+        if (ev.done) b.classList.add('is-done');
+        if (e < monthStart || s > monthEnd) b.classList.add('is-ghost');
+        b.appendChild(el('span', 'ev-bar-t', ev.title));
+        b.setAttribute('aria-label', ev.title + ' ' + evWhen(ev));
         bars.appendChild(b);
       });
-      btn.appendChild(bars);
-      grid.appendChild(btn);
-    }
 
-    var sel = parseYmd(selectedDate);
-    var label = (sel.getMonth() + 1) + '월 ' + sel.getDate() + '일 일정 추가';
-    $('#calAddLabel').textContent = selectedDate === today ? '오늘 일정 추가' : label;
+      var lanes = Math.max(laneEnd.length, 1);
+      row.style.setProperty('--lanes', lanes);
+      row.style.minHeight = (22 + lanes * 24 + 6) + 'px';
+      row.appendChild(bars);
+      box.appendChild(row);
+    });
+  }
+
+  function syncMonthToDate() {
+    var d = parseYmd(selectedDate);
+    viewYM = { y: d.getFullYear(), m: d.getMonth() };
+  }
+
+  /* 보고 있는 달 기준 빠른 추가 날짜 */
+  function addDateForView() {
+    var d = selectedDate ? parseYmd(selectedDate) : null;
+    if (d && d.getFullYear() === viewYM.y && d.getMonth() === viewYM.m) return selectedDate;
+    return viewYM.y + '-' + pad(viewYM.m + 1) + '-01';
   }
 
   function moveMonth(delta) {
@@ -267,118 +404,365 @@
     renderCalendar();
   }
 
-  /* ---------- 핵심 3가지 & 자유 메모장 ---------- */
-  function top3Of(dateStr) {
-    if (!Array.isArray(state.top3[dateStr])) state.top3[dateStr] = [];
-    return state.top3[dateStr];
+  /* =========================================================
+     시트
+     ========================================================= */
+  var sheetLayer = null, sheetBody = null;
+  function openSheet(html) {
+    sheetBody.innerHTML = html;
+    sheetLayer.hidden = false;
+    document.body.classList.add('no-scroll');
+    requestAnimationFrame(function () { sheetLayer.classList.add('is-open'); });
   }
-  function scratchOf(dateStr) {
-    if (!Array.isArray(state.scratch[dateStr])) state.scratch[dateStr] = [];
-    return state.scratch[dateStr];
+  function closeSheet() {
+    if (!sheetLayer) return;
+    sheetLayer.classList.remove('is-open');
+    document.body.classList.remove('no-scroll');
+    pendingConfirm = null;
+    setTimeout(function () {
+      if (!sheetLayer.classList.contains('is-open')) {
+        sheetLayer.hidden = true;
+        sheetBody.innerHTML = '';
+      }
+    }, 260);
+  }
+  function confirmSheet(title, message, yesLabel, onYes, danger) {
+    pendingConfirm = onYes;
+    openSheet(
+      '<div class="sheet-title">' + title + '</div>' +
+      '<p class="confirm-text">' + message + '</p>' +
+      '<div class="sheet-actions">' +
+      '<button type="button" class="btn-ghost" data-act="close-sheet">취소</button>' +
+      '<button type="button" class="btn-primary' + (danger ? ' danger-btn' : '') + '" data-act="confirm-yes">' + yesLabel + '</button>' +
+      '</div>'
+    );
   }
 
-  function renderDayPanels() {
-    var isToday = selectedDate === todayStr();
-    $('#top3Title').textContent = isToday ? '오늘의 핵심 3가지' : fmtDate(selectedDate) + ' 핵심';
-    var list = top3Of(selectedDate);
-    var done = list.filter(function (x) { return x.done; }).length;
-    $('#top3Count').textContent = done + '/' + list.length;
-    var ul = $('#top3List');
-    ul.innerHTML = '';
-    if (!list.length) {
-      var empty = el('li', 'empty-line');
-      empty.innerHTML = '오늘 꼭 끝낼 <b>1~3가지</b>만 적어 보세요.';
-      ul.appendChild(empty);
+  /* =========================================================
+     날짜 시트
+     ========================================================= */
+  function openDaySheet(dateStr) {
+    selectedDate = dateStr;
+    renderCalendar();
+    var isToday = dateStr === todayStr();
+    openSheet(
+      '<div class="sheet-title"><span>' + fmtDate(dateStr) + '</span>' +
+      (isToday ? '<span class="head-badge">오늘</span>' : '') + '</div>' +
+
+      '<div class="sheet-section">' +
+      '<div class="sheet-section-head"><h3>일정</h3>' +
+      '<button type="button" class="add-link" data-act="add-event" data-date="' + dateStr + '">+ 추가</button></div>' +
+      '<div class="sheet-list" id="dayEvents"></div>' +
+      '</div>' +
+
+      '<div class="sheet-section">' +
+      '<div class="sheet-section-head"><h3>핵심 3가지</h3>' +
+      '<button type="button" class="add-link" data-act="add-top3" data-date="' + dateStr + '">+ 추가</button></div>' +
+      '<div class="sheet-list" id="dayTop3"></div>' +
+      '</div>' +
+
+      '<div class="sheet-actions">' +
+      '<button type="button" class="btn-ghost" data-act="go-timeline" data-date="' + dateStr + '">타임블록 보기</button>' +
+      '<button type="button" class="btn-primary" data-act="add-event" data-date="' + dateStr + '">일정 추가</button>' +
+      '</div>'
+    );
+
+    var box = $('#dayEvents');
+    var evs = eventsOn(dateStr);
+    if (!evs.length) {
+      box.appendChild(el('p', 'empty-line', '아직 일정이 없어요. 가볍게 하나 넣어 볼까요?'));
     }
+    evs.forEach(function (ev) {
+      var row = el('div', 'sheet-row' + (ev.done ? ' is-done' : ''));
+      var chk = el('button', 'tl-done-btn c-' + ev.color);
+      chk.type = 'button';
+      chk.dataset.id = ev.id;
+      chk.dataset.act = 'toggle-event';
+      chk.setAttribute('aria-label', ev.done ? '완료 취소' : '완료 표시');
+      chk.appendChild(icon('i-check', ''));
+      var main = el('button', 'row-main');
+      main.type = 'button';
+      main.dataset.id = ev.id;
+      main.dataset.act = 'edit-ev';
+      main.appendChild(el('span', 'row-title', ev.title));
+      main.appendChild(el('span', 'row-sub', evWhen(ev)));
+      var x = el('button', 'row-x');
+      x.type = 'button';
+      x.dataset.id = ev.id;
+      x.dataset.act = 'delete-event';
+      x.setAttribute('aria-label', '삭제');
+      x.appendChild(icon('i-x', ''));
+      row.appendChild(chk);
+      row.appendChild(main);
+      row.appendChild(x);
+      box.appendChild(row);
+    });
+
+    var tb = $('#dayTop3');
+    var list = top3Of(dateStr);
+    if (!list.length) tb.appendChild(el('p', 'empty-line', '핵심 3가지를 정해 두면 시작이 쉬워져요.'));
     list.forEach(function (item) {
-      var li = el('li', 'top3-item' + (item.done ? ' is-done' : ''));
-      var chk = el('button', 'top3-check');
+      var row = el('div', 'sheet-row' + (item.done ? ' is-done' : ''));
+      var chk = el('button', 'tl-done-btn');
       chk.type = 'button';
       chk.dataset.id = item.id;
       chk.dataset.act = 'toggle-top3';
       chk.setAttribute('aria-label', item.done ? '완료 취소' : '완료');
       chk.appendChild(icon('i-check', ''));
-
-      var txt = el('button', 'top3-text', item.text);
-      txt.type = 'button';
-      txt.dataset.id = item.id;
-      txt.dataset.act = 'edit-top3';
-
-      var del = el('button', 'top3-del');
-      del.type = 'button';
-      del.dataset.id = item.id;
-      del.dataset.act = 'del-top3';
-      del.setAttribute('aria-label', '삭제');
-      del.appendChild(icon('i-x', ''));
-
-      li.appendChild(chk);
-      li.appendChild(txt);
-      li.appendChild(del);
-      ul.appendChild(li);
-    });
-
-    var form = $('#top3Form');
-    var input = $('#top3Input');
-    var full = list.length >= 3;
-    form.style.display = full ? 'none' : '';
-    if (full) input.value = '';
-    input.placeholder = full ? '3개를 모두 채웠어요' : '오늘 꼭 끝낼 한 가지';
-
-    // 자유 메모장
-    $('#scratchHint').textContent = isToday ? '생각나는 대로 쓱' : (parseYmd(selectedDate).getMonth() + 1) + '월 ' + parseYmd(selectedDate).getDate() + '일 메모';
-    var items = scratchOf(selectedDate);
-    var sl = $('#scratchList');
-    sl.innerHTML = '';
-    if (!items.length) {
-      sl.appendChild(el('li', 'empty-line', '잡생각, 아이디어, 할 일 후보를 편하게 적어 두세요.'));
-    }
-    items.slice().reverse().forEach(function (item) {
-      var li = el('li', 'scratch-item');
-      li.appendChild(el('div', 'scratch-text', item.text));
-      var acts = el('div', 'scratch-acts');
-
-      var b1 = el('button', 'chip-mini');
-      b1.type = 'button'; b1.dataset.id = item.id; b1.dataset.act = 'scratch-to-top3';
-      b1.appendChild(icon('i-check', ''));
-      b1.appendChild(document.createTextNode('할 일로'));
-      var b2 = el('button', 'chip-mini');
-      b2.type = 'button'; b2.dataset.id = item.id; b2.dataset.act = 'scratch-to-event';
-      b2.appendChild(icon('i-arrow', ''));
-      b2.appendChild(document.createTextNode('일정으로'));
-      var b3 = el('button', 'chip-mini del');
-      b3.type = 'button'; b3.dataset.id = item.id; b3.dataset.act = 'del-scratch';
-      b3.setAttribute('aria-label', '삭제');
-      b3.appendChild(icon('i-x', ''));
-
-      acts.appendChild(b1);
-      acts.appendChild(b2);
-      acts.appendChild(b3);
-      li.appendChild(acts);
-      sl.appendChild(li);
+      var main = el('button', 'row-main');
+      main.type = 'button';
+      main.dataset.id = item.id;
+      main.dataset.act = 'edit-top3';
+      main.appendChild(el('span', 'row-title', item.text));
+      var x = el('button', 'row-x');
+      x.type = 'button';
+      x.dataset.id = item.id;
+      x.dataset.act = 'del-top3';
+      x.setAttribute('aria-label', '삭제');
+      x.appendChild(icon('i-x', ''));
+      row.appendChild(chk);
+      row.appendChild(main);
+      row.appendChild(x);
+      tb.appendChild(row);
     });
   }
 
-  /* ---------- 타임라인 ---------- */
+  /* =========================================================
+     일정 폼
+     ========================================================= */
+  var formColor = 'pink';
+
+  function openEventSheet(dateStr, ev) {
+    var isEdit = !!ev;
+    var base = dateStr || selectedDate || todayStr();
+    var e = ev || {
+      id: '', title: '', startDate: base, endDate: base,
+      startTime: '', endTime: '', color: 'pink'
+    };
+    formColor = e.color || 'pink';
+
+    openSheet(
+      '<div class="sheet-title">' + (isEdit ? '일정 수정' : '새 일정') + '</div>' +
+      '<form class="form" id="eventForm" data-id="' + (isEdit ? e.id : '') + '">' +
+      '<label class="field"><span>제목</span>' +
+      '<input type="text" name="title" maxlength="40" placeholder="예: 주간 계획" autocomplete="off" required></label>' +
+      '<div class="field-row">' +
+      '<label class="field"><span>시작일</span><input type="date" name="startDate" value="' + escapeHtml(e.startDate) + '"></label>' +
+      '<label class="field"><span>종료일</span><input type="date" name="endDate" value="' + escapeHtml(e.endDate) + '"></label>' +
+      '</div>' +
+      '<div class="field"><span>시간 (선택)</span>' +
+      '<div class="field-row">' +
+      '<label class="field"><input type="time" name="startTime" value="' + escapeHtml(e.startTime || '') + '"></label>' +
+      '<label class="field"><input type="time" name="endTime" value="' + escapeHtml(e.endTime || '') + '"></label>' +
+      '</div>' +
+      '<p class="hint">비워두면 하루 종일 일정이에요. 여러 날 일정은 종료일을 늘려 주세요.</p>' +
+      '</div>' +
+      '<div class="field"><span>색상</span><div class="swatch-row" id="colorRow">' +
+      COLORS.map(function (c) {
+        return '<button type="button" class="swatch c-' + c + (c === formColor ? ' is-on' : '') + '" data-color="' + c + '" aria-label="' + c + ' 색"></button>';
+      }).join('') +
+      '</div></div>' +
+      '<div class="sheet-actions">' +
+      (isEdit ? '<button type="button" class="btn-danger-ghost" data-act="delete-event" data-id="' + e.id + '">삭제</button>' : '') +
+      '<button type="submit" class="btn-primary">저장</button>' +
+      '</div>' +
+      '</form>'
+    );
+
+    var form = $('#eventForm');
+    form.elements.title.value = e.title || '';
+    setTimeout(function () {
+      if (!isEdit && !e.title) form.elements.title.focus();
+    }, 300);
+
+    $('#colorRow').addEventListener('click', function (ev2) {
+      var b = ev2.target.closest('[data-color]');
+      if (!b) return;
+      formColor = b.dataset.color;
+      $$('#colorRow .swatch').forEach(function (s) { s.classList.toggle('is-on', s === b); });
+    });
+  }
+
+  function saveEventForm(form) {
+    var titleEl = form.elements.title;
+    var title = titleEl.value.trim();
+    if (!title) {
+      toast('제목을 적어주세요');
+      titleEl.focus();
+      return;
+    }
+    var sd = form.elements.startDate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) sd = selectedDate;
+    var ed = form.elements.endDate.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ed)) ed = sd;
+    if (ed < sd) ed = sd;
+
+    var st = form.elements.startTime.value || '';
+    var et = form.elements.endTime.value || '';
+    if (!st) {
+      et = '';
+    } else {
+      var s = minutesOf(st);
+      if (!isFinite(s)) s = 9 * 60;
+      var t = minutesOf(et);
+      if (!isFinite(t) || t <= s) t = Math.min(s + 60, 24 * 60);
+      st = hhmm(s);
+      et = hhmm(t);
+    }
+
+    var id = form.dataset.id;
+    if (id) {
+      var ev = findEvent(id);
+      if (ev) {
+        ev.title = title;
+        ev.startDate = sd;
+        ev.endDate = ed;
+        ev.startTime = st;
+        ev.endTime = et;
+        ev.color = formColor;
+      }
+    } else {
+      state.events.push(mkEvent(sd, ed, title, formColor, st, et, false));
+    }
+
+    selectedDate = sd;
+    var d = parseYmd(sd);
+    viewYM = { y: d.getFullYear(), m: d.getMonth() };
+    save();
+    renderCalendar();
+    renderTimeline();
+    closeSheet();
+    toast(id ? '일정을 고쳤어요' : '일정을 저장했어요');
+  }
+
+  function deleteEvent(id) {
+    var ev = findEvent(id);
+    if (!ev) return;
+    confirmSheet('일정 삭제', '"' + escapeHtml(ev.title) + '" 일정을 지울까요?', '지우기', function () {
+      state.events = state.events.filter(function (x) { return x.id !== id; });
+      save();
+      renderCalendar();
+      renderTimeline();
+      closeSheet();
+      toast('일정을 지웠어요');
+    }, true);
+  }
+
+  function toggleEvent(id) {
+    var ev = findEvent(id);
+    if (!ev) return;
+    ev.done = !ev.done;
+    save();
+    renderCalendar();
+    renderTimeline();
+    if (!$('#sheetLayer').hidden) openDaySheet(selectedDate);
+  }
+
+  /* =========================================================
+     핵심 3가지
+     ========================================================= */
+  function top3Of(dateStr) {
+    if (!Array.isArray(state.top3[dateStr])) state.top3[dateStr] = [];
+    return state.top3[dateStr];
+  }
+  function addTop3(dateStr, text) {
+    text = (text || '').trim();
+    if (!text) return false;
+    var list = top3Of(dateStr);
+    if (list.length >= 3) {
+      toast('핵심은 3개까지예요. 하나 지우고 넣어요');
+      return false;
+    }
+    list.push({ id: uid(), text: text, done: false });
+    save();
+    return true;
+  }
+  function toggleTop3(id) {
+    var found = null, date = null;
+    Object.keys(state.top3).forEach(function (k) {
+      (state.top3[k] || []).forEach(function (t) { if (t.id === id) { found = t; date = k; } });
+    });
+    if (!found) return;
+    found.done = !found.done;
+    save();
+    if (!$('#sheetLayer').hidden && date === selectedDate) openDaySheet(date);
+  }
+  function deleteTop3(id) {
+    var changedDate = null;
+    Object.keys(state.top3).forEach(function (k) {
+      var before = state.top3[k] || [];
+      var after = before.filter(function (t) { return t.id !== id; });
+      if (after.length !== before.length) { state.top3[k] = after; changedDate = k; }
+    });
+    if (!changedDate) return;
+    save();
+    if (!$('#sheetLayer').hidden) openDaySheet(changedDate);
+  }
+  function openTop3Add(dateStr) {
+    openSheet(
+      '<div class="sheet-title">' + fmtDate(dateStr) + ' 핵심 할 일</div>' +
+      '<form class="form" id="top3AddForm" data-date="' + dateStr + '">' +
+      '<label class="field"><span>꼭 끝낼 한 가지</span><input type="text" name="text" maxlength="60" placeholder="예: 운동 30분" autocomplete="off" required></label>' +
+      '<div class="sheet-actions"><button type="submit" class="btn-primary">추가</button></div>' +
+      '</form>'
+    );
+    setTimeout(function () { var i = $('#top3AddForm [name=text]'); if (i) i.focus(); }, 250);
+  }
+  function openTop3Edit(id) {
+    var found = null;
+    Object.keys(state.top3).forEach(function (k) {
+      (state.top3[k] || []).forEach(function (t) { if (t.id === id) found = t; });
+    });
+    if (!found) return;
+    openSheet(
+      '<div class="sheet-title">핵심 할 일 수정</div>' +
+      '<form class="form" id="top3EditForm" data-id="' + id + '">' +
+      '<label class="field"><span>할 일</span><input type="text" name="text" maxlength="60" value=""></label>' +
+      '<div class="sheet-actions"><button type="submit" class="btn-primary">저장</button></div>' +
+      '</form>'
+    );
+    var f = $('#top3EditForm');
+    f.elements.text.value = found.text;
+    setTimeout(function () { f.elements.text.focus(); }, 250);
+  }
+
+  /* =========================================================
+     타임블록
+     ========================================================= */
   function renderTimeline() {
     var d = parseYmd(tlDate);
     $('#tlDateLabel').textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DOW[d.getDay()] + ')';
     var diff = dayDiff(todayStr(), tlDate);
     $('#tlDateSub').textContent = diff === 0 ? '오늘' : diff === 1 ? '내일' : diff === -1 ? '어제' : diff > 0 ? diff + '일 뒤' : (-diff) + '일 전';
 
-    var evs = eventsFor(tlDate);
+    var evs = eventsOn(tlDate);
     var sum = $('#tlSummary');
     sum.innerHTML = '';
     if (evs.length) {
       var doneN = evs.filter(function (e) { return e.done; }).length;
       var totalMin = evs.reduce(function (s, e) {
-        return s + Math.max(0, (minutesOf(e.end) || 0) - (minutesOf(e.start) || 0));
+        return s + Math.max(0, (minutesOf(e.endTime) || 0) - (minutesOf(e.startTime) || 0));
       }, 0);
-      sum.appendChild(el('span', 'sum-chip', evs.length + '개 블록'));
+      sum.appendChild(el('span', 'sum-chip', evs.length + '개 일정'));
       sum.appendChild(el('span', 'sum-chip', doneN + '개 완료'));
-      sum.appendChild(el('span', 'sum-chip', durText(totalMin) + ' 계획'));
+      if (totalMin) sum.appendChild(el('span', 'sum-chip', durText(totalMin) + ' 계획'));
     } else {
-      sum.appendChild(el('span', 'sum-chip', '아직 블록이 없어요'));
+      sum.appendChild(el('span', 'sum-chip', '아직 일정이 없어요'));
     }
+
+    // 종일 일정 줄
+    var allDay = evs.filter(function (e) { return !e.startTime; });
+    var adBox = $('#tlAllday');
+    adBox.innerHTML = '';
+    adBox.hidden = !allDay.length;
+    allDay.forEach(function (ev) {
+      var b = el('button', 'tl-adot c-' + ev.color + (ev.done ? ' is-done' : ''));
+      b.type = 'button';
+      b.dataset.id = ev.id;
+      b.dataset.act = 'edit-ev';
+      b.textContent = ev.title;
+      adBox.appendChild(b);
+    });
 
     var grid = $('#tlGrid');
     grid.innerHTML = '';
@@ -402,18 +786,19 @@
     blocks.style.height = bodyH + 'px';
     grid.appendChild(blocks);
 
-    if (!evs.length) {
+    var timed = evs.filter(function (e) { return !!e.startTime; });
+    if (!timed.length) {
       var hint = el('div', 'tl-empty');
       hint.appendChild(icon('s-sparkle', 'sticker'));
-      hint.appendChild(document.createTextNode('이 날은 아직 비어 있어요.'));
+      hint.appendChild(document.createTextNode('이 날은 시간 일정이 없어요.'));
       hint.style.position = 'absolute';
       hint.style.inset = '22px 0 auto 0';
       blocks.appendChild(hint);
     }
 
-    var items = evs.map(function (e) {
-      var s = minutesOf(e.start);
-      var t = minutesOf(e.end);
+    var items = timed.map(function (e) {
+      var s = minutesOf(e.startTime);
+      var t = minutesOf(e.endTime);
       if (!isFinite(s)) s = 9 * 60;
       if (!isFinite(t) || t <= s) t = s + 60;
       s = Math.max(TL.start * 60, Math.min(s, TL.end * 60));
@@ -423,7 +808,6 @@
     }).filter(function (x) { return x.t > x.s; })
       .sort(function (a, b) { return a.s - b.s || b.t - a.t; });
 
-    // 겹치는 블록 나란히 배치
     var groups = [], cur = [], curEnd = -1;
     items.forEach(function (it) {
       if (cur.length && it.s >= curEnd) { groups.push(cur); cur = []; curEnd = -1; }
@@ -446,19 +830,17 @@
       var ev = it.ev;
       var top = (it.s - TL.start * 60) / 60 * TL.hourH;
       var height = Math.max((it.t - it.s) / 60 * TL.hourH, 26);
-      var b = el('button', 'tl-block c-' + (COLORS.indexOf(ev.color) >= 0 ? ev.color : 'pink') + (ev.done ? ' is-done' : ''));
+      var b = el('button', 'tl-block c-' + ev.color + (ev.done ? ' is-done' : ''));
       b.type = 'button';
       b.dataset.id = ev.id;
-      b.dataset.act = 'edit-event';
+      b.dataset.act = 'edit-ev';
       b.style.top = top + 'px';
       b.style.height = height + 'px';
       b.style.left = (it.lane / it.lanes * 100) + '%';
       b.style.width = 'calc(' + (100 / it.lanes) + '% - 3px)';
 
       var head = el('div', 'tl-block-top');
-      if (ev.sticker) head.appendChild(icon('s-' + ev.sticker, 'sticker'));
       head.appendChild(el('span', 'tl-title', ev.title));
-
       var chk = el('button', 'tl-done-btn');
       chk.type = 'button';
       chk.dataset.id = ev.id;
@@ -468,13 +850,10 @@
       head.appendChild(chk);
       b.appendChild(head);
 
-      if (height > 42) {
-        b.appendChild(el('span', 'tl-time-txt', ev.start + '~' + ev.end));
-      }
+      if (height > 42) b.appendChild(el('span', 'tl-time-txt', ev.startTime + '~' + ev.endTime));
       blocks.appendChild(b);
     });
 
-    // 지금 선
     var old = $('.tl-now');
     if (old) old.remove();
     if (tlDate === todayStr()) {
@@ -506,7 +885,9 @@
     views.scrollTop = Math.max(0, Math.min(base + offset, views.scrollHeight - views.clientHeight));
   }
 
-  /* ---------- 집중 타이머 ---------- */
+  /* =========================================================
+     집중 타이머
+     ========================================================= */
   var timer = { total: 1500, remaining: 1500, running: false, endsAt: 0, id: null };
 
   function timerFromState() {
@@ -521,7 +902,6 @@
       else timer.remaining = Math.min(left, timer.total);
     }
   }
-
   function persistTimer() {
     state.focus = state.focus || {};
     state.focus.total = timer.total;
@@ -531,14 +911,12 @@
     state.focus.preset = Math.round(timer.total / 60);
     save();
   }
-
   function fmtClock(sec) {
     sec = Math.max(0, Math.round(sec));
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     if (h > 0) return h + ':' + pad(m) + ':' + pad(s);
     return pad(m) + ':' + pad(s);
   }
-
   function renderTimer() {
     var t = fmtClock(timer.remaining);
     $('#timerTime').textContent = t;
@@ -559,14 +937,12 @@
       c.classList.toggle('is-on', !!min && min * 60 === timer.total);
     });
   }
-
   function renderFocusStat() {
     var rec = (state.focus && state.focus.log && state.focus.log[todayStr()]) || null;
     var n = rec ? (rec.n || 0) : 0;
     var mins = rec ? Math.round(rec.min || 0) : 0;
     $('#focusStat').textContent = n ? '오늘 ' + n + '번 집중 · ' + durText(mins) : '오늘은 아직 집중 기록이 없어요';
   }
-
   function startTicker() {
     stopTicker();
     timer.id = setInterval(tick, 300);
@@ -586,7 +962,6 @@
     timer.remaining = Math.min(left, timer.total);
     renderTimer();
   }
-
   function startTimer() {
     if (timer.running) { pauseTimer(); return; }
     if (timer.remaining <= 0) timer.remaining = timer.total;
@@ -631,8 +1006,6 @@
     playChime();
     celebrate();
   }
-
-  /* ---------- 소리 ---------- */
   function ensureAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -662,7 +1035,6 @@
       });
     } catch (e) {}
   }
-
   function celebrate() {
     var box = $('#celebrate');
     var conf = $('#confetti');
@@ -682,7 +1054,9 @@
     box.hidden = false;
   }
 
-  /* ---------- 딴생각 주차장 ---------- */
+  /* =========================================================
+     딴생각 주차장
+     ========================================================= */
   function renderDumps() {
     var ul = $('#dumpList');
     ul.innerHTML = '';
@@ -710,7 +1084,6 @@
       ul.appendChild(li);
     });
   }
-
   function addDump(text) {
     text = (text || '').trim();
     if (!text) return false;
@@ -720,47 +1093,492 @@
     return true;
   }
 
-  /* ---------- 메모 ---------- */
-  function renderNotes() {
-    var grid = $('#notesGrid');
-    grid.innerHTML = '';
-    var q = noteQuery.trim().toLowerCase();
-    var list = state.notes.slice().sort(function (a, b) {
-      return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0);
-    });
-    if (q) {
-      list = list.filter(function (n) { return String(n.text || '').toLowerCase().indexOf(q) >= 0; });
-    }
-    if (!list.length) {
-      var empty = el('div', 'notes-empty');
-      empty.appendChild(icon('s-book', 'sticker'));
-      empty.appendChild(document.createTextNode(q ? '검색 결과가 없어요.' : '아직 메모가 없어요. 오른쪽 위 + 메모로 시작해 보세요.'));
-      grid.appendChild(empty);
-      return;
-    }
-    list.forEach(function (n) {
-      var card = el('button', 'note-card ' + (NOTE_COLORS.indexOf(n.color) >= 0 ? n.color : 'n-pink'));
-      card.type = 'button';
-      card.dataset.id = n.id;
-      card.dataset.act = 'open-note';
-      card.appendChild(el('span', 'note-body', n.text));
-      var d = new Date(n.updatedAt || Date.now());
-      card.appendChild(el('span', 'note-meta', (d.getMonth() + 1) + '/' + d.getDate()));
-      if (n.sticker) {
-        var stk = el('span', 'note-sticker');
-        stk.appendChild(icon('s-' + n.sticker, 'sticker'));
-        card.appendChild(stk);
-      }
-      if (n.pinned) {
-        var pin = el('span', 'note-pin');
-        pin.appendChild(icon('i-pin', ''));
-        card.appendChild(pin);
-      }
-      grid.appendChild(card);
+  /* =========================================================
+     메모장 (아이폰 메모 스타일)
+     ========================================================= */
+  var memoPaper = null, memoPane = null, memoListPane = null;
+  var memoMode = 'editor';
+  var currentNoteId = null;
+  var memoSaveTimer = null;
+  var lastLine = null, lastOff = 0;
+  var CHECK_RE = /^\s*[-*]\s*\[( |x|X)\]\s?([\s\S]*)$/;
+
+  function newNote(text) {
+    return { id: uid(), text: text || '', createdAt: Date.now(), updatedAt: Date.now() };
+  }
+  function notesSorted() {
+    return state.notes.slice().sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  }
+  function findNote(id) {
+    return state.notes.find(function (n) { return n.id === id; });
+  }
+  function ensureCurrentNote() {
+    if (!state.notes.length) state.notes.push(newNote(''));
+    var n = findNote(currentNoteId);
+    if (!n) n = notesSorted()[0];
+    currentNoteId = n.id;
+    return n;
+  }
+  function parseMemo(text) {
+    var raw = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    return raw.map(function (line) {
+      var m = line.match(CHECK_RE);
+      if (m) return { check: true, done: m[1].toLowerCase() === 'x', text: m[2] };
+      return { check: false, done: false, text: line };
     });
   }
+  function lineText(line) {
+    return line ? line.textContent.replace(/\u200b/g, '') : '';
+  }
+  function setLineText(line, text) {
+    Array.prototype.slice.call(line.childNodes).forEach(function (n) {
+      if (n.nodeType === 1 && n.classList && n.classList.contains('memo-dot')) return;
+      line.removeChild(n);
+    });
+    if (text) line.appendChild(document.createTextNode(text));
+    else line.appendChild(document.createElement('br'));
+  }
+  function buildLine(l) {
+    var line = el('div', 'memo-line');
+    line.dataset.check = l.check ? '1' : '0';
+    line.dataset.done = l.done ? '1' : '0';
+    if (l.check) {
+      line.classList.add('is-check');
+      if (l.done) line.classList.add('is-checked');
+      var dot = el('span', 'memo-dot');
+      dot.contentEditable = 'false';
+      dot.setAttribute('role', 'checkbox');
+      dot.setAttribute('aria-checked', l.done ? 'true' : 'false');
+      line.appendChild(dot);
+    }
+    setLineText(line, l.text || '');
+    return line;
+  }
+  function memoLines() { return $$('.memo-line', memoPaper); }
+  function memoEntries() {
+    var out = [];
+    if (!memoPaper) return out;
+    Array.prototype.slice.call(memoPaper.childNodes).forEach(function (node) {
+      if (node.nodeType === 1 && node.classList && node.classList.contains('memo-line')) {
+        out.push({ check: node.dataset.check === '1', done: node.dataset.done === '1', text: lineText(node) });
+      } else if (node.nodeType === 1 && node.tagName === 'BR') {
+        out.push({ check: false, done: false, text: '' });
+      } else if (node.nodeType === 1) {
+        out.push({ check: false, done: false, text: node.textContent || '' });
+      } else if (node.nodeType === 3) {
+        out.push({ check: false, done: false, text: node.nodeValue || '' });
+      }
+    });
+    return out;
+  }
+  function normalizePaper() {
+    if (!memoPaper) return;
+    Array.prototype.slice.call(memoPaper.childNodes).forEach(function (node) {
+      if (node.nodeType === 1 && node.classList && node.classList.contains('memo-line')) return;
+      if (node.nodeType === 3) {
+        if (!node.nodeValue) { memoPaper.removeChild(node); return; }
+        memoPaper.replaceChild(buildLine({ check: false, text: node.nodeValue }), node);
+        return;
+      }
+      if (node.nodeType === 1) {
+        memoPaper.replaceChild(buildLine({ check: false, text: node.textContent || '' }), node);
+      }
+    });
+    if (!memoPaper.querySelector('.memo-line')) memoPaper.appendChild(buildLine({ check: false, text: '' }));
+  }
+  function updateMemoBlank() {
+    if (!memoPaper) return;
+    var ents = memoEntries();
+    var blank = ents.length <= 1 && !(ents[0] && ents[0].text.trim());
+    memoPaper.classList.toggle('is-blank', blank);
+  }
+  function updateMemoMeta(n) {
+    var d = new Date((n && n.updatedAt) || Date.now());
+    var count = memoLines().filter(function (l) { return !!lineText(l).trim(); }).length;
+    $('#memoMeta').textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + count + '줄 · 자동 저장';
+  }
+  function renderMemo() {
+    var n = ensureCurrentNote();
+    memoPaper.innerHTML = '';
+    var lines = parseMemo(n.text);
+    if (!lines.length) lines = [{ check: false, done: false, text: '' }];
+    lines.forEach(function (l) { memoPaper.appendChild(buildLine(l)); });
+    updateMemoBlank();
+    updateMemoMeta(n);
+    lastLine = null;
+    lastOff = 0;
+  }
 
-  /* ---------- 꾸미기 ---------- */
+  function lineAtCaret() {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    var node = sel.anchorNode;
+    if (!node) return null;
+    var elm = node.nodeType === 1 ? node : node.parentElement;
+    if (!elm || !elm.closest) return null;
+    var line = elm.closest('.memo-line');
+    if (line && memoPaper && memoPaper.contains(line)) return line;
+    // 한글 조합 중 브라우저가 만든 다른 블록이면 줄로 바꿔 준다
+    if (memoPaper && memoPaper.contains(elm)) {
+      var block = elm;
+      while (block && block.parentNode !== memoPaper) block = block.parentNode;
+      if (block && block !== memoPaper && block.nodeType === 1) {
+        var nl = buildLine({ check: false, text: block.textContent || '' });
+        memoPaper.replaceChild(nl, block);
+        return nl;
+      }
+    }
+    return null;
+  }
+  function caretOffset(line) {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return 0;
+    var r = sel.getRangeAt(0);
+    if (!line.contains(r.startContainer)) return lineText(line).length;
+    var pre = document.createRange();
+    pre.selectNodeContents(line);
+    try { pre.setEnd(r.startContainer, r.startOffset); } catch (e) { return 0; }
+    return pre.toString().length;
+  }
+  function setCaret(line, offset) {
+    if (!line) return;
+    try { memoPaper.focus({ preventScroll: true }); } catch (e) { memoPaper.focus(); }
+    var range = document.createRange();
+    var walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT, null);
+    var acc = 0, node, placed = false;
+    while ((node = walker.nextNode())) {
+      var len = node.nodeValue.length;
+      if (acc + len >= offset) { range.setStart(node, Math.max(0, offset - acc)); placed = true; break; }
+      acc += len;
+    }
+    if (placed) range.collapse(true);
+    else { range.selectNodeContents(line); range.collapse(false); }
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    lastLine = line;
+    lastOff = offset;
+  }
+  function rememberCaret() {
+    var line = lineAtCaret();
+    if (!line) return;
+    lastLine = line;
+    lastOff = caretOffset(line);
+  }
+  function setCheck(line, check, done) {
+    var dot = line.querySelector('.memo-dot');
+    if (check) {
+      line.dataset.check = '1';
+      line.dataset.done = done ? '1' : '0';
+      line.classList.add('is-check');
+      line.classList.toggle('is-checked', !!done);
+      if (!dot) {
+        dot = el('span', 'memo-dot');
+        dot.contentEditable = 'false';
+        dot.setAttribute('role', 'checkbox');
+        line.insertBefore(dot, line.firstChild);
+      }
+      dot.setAttribute('aria-checked', done ? 'true' : 'false');
+    } else {
+      if (dot) dot.remove();
+      line.dataset.check = '0';
+      line.dataset.done = '0';
+      line.classList.remove('is-check', 'is-checked');
+    }
+  }
+  function splitLine() {
+    var line = lineAtCaret();
+    if (!line) {
+      line = memoLines().pop();
+      if (!line) {
+        line = buildLine({ check: false, text: '' });
+        memoPaper.appendChild(line);
+      }
+      setCaret(line, lineText(line).length);
+      line = lineAtCaret() || line;
+    }
+    var text = lineText(line);
+    var off = caretOffset(line);
+    var isCheck = line.dataset.check === '1';
+    if (isCheck && !text) {
+      setCheck(line, false, false);
+      setCaret(line, 0);
+      updateMemoBlank();
+      return;
+    }
+    var before = text.slice(0, off), after = text.slice(off);
+    setLineText(line, before);
+    var nl = buildLine({ check: isCheck, done: false, text: after });
+    line.parentNode.insertBefore(nl, line.nextSibling);
+    setCaret(nl, 0);
+    updateMemoBlank();
+  }
+  function mergeLineBack(line) {
+    var prev = line.previousElementSibling;
+    if (!prev || !prev.classList || !prev.classList.contains('memo-line')) return false;
+    var prevText = lineText(prev);
+    setLineText(prev, prevText + lineText(line));
+    line.remove();
+    setCaret(prev, prevText.length);
+    updateMemoBlank();
+    return true;
+  }
+  function toggleCheckAtCaret() {
+    var line = lineAtCaret();
+    var off;
+    if (line) {
+      off = caretOffset(line);
+    } else if (lastLine && memoPaper.contains(lastLine)) {
+      line = lastLine;
+      off = lastOff;
+    } else {
+      line = memoLines().pop();
+      off = line ? lineText(line).length : 0;
+    }
+    if (!line) {
+      line = buildLine({ check: false, text: '' });
+      memoPaper.appendChild(line);
+      off = 0;
+    }
+    var on = line.dataset.check !== '1';
+    setCheck(line, on, false);
+    setCaret(line, Math.min(off, lineText(line).length));
+    updateMemoBlank();
+    saveMemoSoon();
+  }
+  function toggleDot(line) {
+    var done = line.dataset.done !== '1';
+    line.dataset.done = done ? '1' : '0';
+    line.classList.toggle('is-checked', done);
+    var dot = line.querySelector('.memo-dot');
+    if (dot) dot.setAttribute('aria-checked', done ? 'true' : 'false');
+    saveMemoSoon();
+    updateMemoBlank();
+  }
+  function serializeMemo() {
+    return memoEntries().map(function (l) {
+      if (l.check) return '- [' + (l.done ? 'x' : ' ') + '] ' + l.text;
+      return l.text;
+    }).join('\n');
+  }
+  function saveMemoNow() {
+    if (memoMode !== 'editor' || !memoPaper) return;
+    var n = findNote(currentNoteId);
+    if (!n) return;
+    var text = serializeMemo();
+    if (n.text === text) { updateMemoMeta(n); return; }
+    n.text = text;
+    n.updatedAt = Date.now();
+    save();
+    updateMemoMeta(n);
+  }
+  function saveMemoSoon() {
+    clearTimeout(memoSaveTimer);
+    memoSaveTimer = setTimeout(saveMemoNow, 320);
+  }
+  function flushMemo() {
+    clearTimeout(memoSaveTimer);
+    if (memoMode === 'editor') saveMemoNow();
+  }
+
+  function onMemoInput() {
+    updateMemoBlank();
+    saveMemoSoon();
+  }
+  function onMemoKeydown(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      splitLine();
+      saveMemoSoon();
+      return;
+    }
+    if (e.key === 'Backspace') {
+      var line = lineAtCaret();
+      if (!line || caretOffset(line) !== 0) return;
+      var prev = line.previousElementSibling;
+      if (prev && prev.classList.contains('memo-line')) {
+        e.preventDefault();
+        mergeLineBack(line);
+        saveMemoSoon();
+      } else if (line.dataset.check === '1') {
+        e.preventDefault();
+        setCheck(line, false, false);
+        setCaret(line, 0);
+        saveMemoSoon();
+      }
+    }
+  }
+  function onMemoBeforeInput(e) {
+    if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      splitLine();
+      saveMemoSoon();
+    }
+  }
+  function onMemoPaste(e) {
+    var dt = e.clipboardData || window.clipboardData;
+    var text = dt ? dt.getData('text/plain') : '';
+    if (!text) return;
+    e.preventDefault();
+    var parts = String(text).replace(/\r\n?/g, '\n').split('\n');
+    var line = lineAtCaret();
+    if (!line) {
+      line = memoLines().pop();
+      if (!line) { line = buildLine({ check: false, text: '' }); memoPaper.appendChild(line); }
+      setCaret(line, lineText(line).length);
+      line = lineAtCaret() || line;
+    }
+    var cur = lineText(line);
+    var off = caretOffset(line);
+    var isCheck = line.dataset.check === '1';
+    if (parts.length === 1) {
+      setLineText(line, cur.slice(0, off) + parts[0] + cur.slice(off));
+      setCaret(line, off + parts[0].length);
+    } else {
+      var tail = cur.slice(off);
+      setLineText(line, cur.slice(0, off) + parts[0]);
+      var anchor = line;
+      for (var i = 1; i < parts.length; i++) {
+        var txt = i === parts.length - 1 ? parts[i] + tail : parts[i];
+        var nl = buildLine({ check: isCheck, done: false, text: txt });
+        anchor.parentNode.insertBefore(nl, anchor.nextSibling);
+        anchor = nl;
+      }
+      setCaret(anchor, lineText(anchor).length - tail.length);
+    }
+    updateMemoBlank();
+    saveMemoSoon();
+  }
+  function onMemoClick(e) {
+    var dot = e.target.closest ? e.target.closest('.memo-dot') : null;
+    if (dot) {
+      e.preventDefault();
+      var line = dot.closest('.memo-line');
+      if (line) toggleDot(line);
+      return;
+    }
+    if (e.target === memoPaper) {
+      var lines = memoLines();
+      if (!lines.length) {
+        var l = buildLine({ check: false, text: '' });
+        memoPaper.appendChild(l);
+        lines = [l];
+      }
+      var last = lines[lines.length - 1];
+      setCaret(last, lineText(last).length);
+    }
+  }
+
+  function memoPreview(n) {
+    var lines = parseMemo(n.text);
+    var count = 0, title = '';
+    lines.forEach(function (l) {
+      if (l.text.trim()) {
+        count++;
+        if (!title) title = l.text.trim();
+      }
+    });
+    if (!title) title = '새 메모';
+    if (title.length > 34) title = title.slice(0, 34) + '…';
+    return { title: title, count: count };
+  }
+  function renderMemoList() {
+    var ul = $('#memoList');
+    ul.innerHTML = '';
+    var list = notesSorted();
+    $('#memoCount').textContent = list.length ? String(list.length) : '';
+    list.forEach(function (n) {
+      var p = memoPreview(n);
+      var li = el('li', 'ml-row');
+      li.dataset.id = n.id;
+      var main = el('button', 'ml-main');
+      main.type = 'button';
+      main.dataset.act = 'open-memo';
+      main.dataset.id = n.id;
+      main.appendChild(el('span', 'ml-title', p.title));
+      var d = new Date(n.updatedAt || Date.now());
+      main.appendChild(el('span', 'ml-sub', (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + p.count + '줄'));
+      var del = el('button', 'ml-del');
+      del.type = 'button';
+      del.dataset.act = 'del-note';
+      del.dataset.id = n.id;
+      del.setAttribute('aria-label', '메모 삭제');
+      del.appendChild(icon('i-trash', ''));
+      del.appendChild(el('span', '', '삭제'));
+      li.appendChild(main);
+      li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+  function showMemoEditor(noteId) {
+    memoMode = 'editor';
+    if (noteId) currentNoteId = noteId;
+    if (memoPane) memoPane.hidden = false;
+    if (memoListPane) memoListPane.hidden = true;
+    renderMemo();
+  }
+  function showMemoList() {
+    flushMemo();
+    normalizePaper();
+    saveMemoNow();
+    memoMode = 'list';
+    if (memoPane) memoPane.hidden = true;
+    if (memoListPane) memoListPane.hidden = false;
+    renderMemoList();
+  }
+  function newMemo() {
+    flushMemo();
+    var n = newNote('');
+    state.notes.push(n);
+    save();
+    memoMode = 'list';
+    showMemoEditor(n.id);
+    setTimeout(function () { try { memoPaper.focus({ preventScroll: true }); } catch (e) {} }, 80);
+  }
+  function deleteNoteById(id) {
+    var n = findNote(id);
+    if (!n) return;
+    confirmSheet('메모 삭제', '이 메모를 지울까요? 되돌릴 수 없어요.', '지우기', function () {
+      state.notes = state.notes.filter(function (x) { return x.id !== id; });
+      if (!state.notes.length) state.notes.push(newNote(''));
+      if (currentNoteId === id) currentNoteId = null;
+      save();
+      closeSheet();
+      if (memoMode === 'list') renderMemoList();
+      else showMemoEditor();
+      toast('메모를 지웠어요');
+    }, true);
+  }
+  function clearDoneLines() {
+    var done = memoLines().filter(function (l) { return l.dataset.check === '1' && l.dataset.done === '1'; });
+    if (!done.length) { toast('완료로 체크한 줄이 없어요'); return; }
+    confirmSheet('완료 항목 지우기', '동그라미를 체크한 <b>' + done.length + '줄</b>을 지울까요?', '지우기', function () {
+      done.forEach(function (l) { l.remove(); });
+      if (!memoPaper.querySelector('.memo-line')) memoPaper.appendChild(buildLine({ check: false, text: '' }));
+      saveMemoNow();
+      updateMemoBlank();
+      closeSheet();
+      toast('완료 항목 ' + done.length + '줄을 지웠어요');
+    }, true);
+  }
+  function clearMemo() {
+    var has = memoLines().some(function (l) { return !!lineText(l).trim(); });
+    if (!has) { toast('이미 비어 있어요'); return; }
+    confirmSheet('메모 비우기', '이 메모의 <b>모든 내용</b>을 지울까요? 되돌릴 수 없어요.', '비우기', function () {
+      memoPaper.innerHTML = '';
+      memoPaper.appendChild(buildLine({ check: false, text: '' }));
+      saveMemoNow();
+      updateMemoBlank();
+      closeSheet();
+      toast('메모를 비웠어요');
+    }, true);
+  }
+
+  /* =========================================================
+     꾸미기
+     ========================================================= */
   function renderDecor() {
     var tr = $('#themeRow');
     tr.innerHTML = '';
@@ -798,423 +1616,30 @@
     STICKERS.forEach(function (s) { prev.appendChild(icon('s-' + s, 'sticker')); });
   }
 
-  /* ---------- 탭 ---------- */
+  /* =========================================================
+     탭
+     ========================================================= */
   function switchTab(name) {
+    if (currentTab === 'notes' && name !== 'notes') flushMemo();
+    currentTab = name;
     $$('.view').forEach(function (v) { v.classList.toggle('is-active', v.id === 'view-' + name); });
     $$('.tab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.tab === name); });
     var views = $('#views');
     views.scrollTop = 0;
+    views.classList.toggle('is-locked', name === 'calendar' || name === 'notes');
     if (name === 'timeline') {
       requestAnimationFrame(function () { setTimeout(scrollTimelineToNow, 30); });
     }
     if (name === 'focus') renderTimer();
-  }
-
-  /* ---------- 시트 ---------- */
-  var sheetLayer = null, sheetBody = null;
-  function openSheet(html) {
-    sheetBody.innerHTML = html;
-    sheetLayer.hidden = false;
-    document.body.classList.add('no-scroll');
-    requestAnimationFrame(function () { sheetLayer.classList.add('is-open'); });
-  }
-  function closeSheet() {
-    if (!sheetLayer) return;
-    sheetLayer.classList.remove('is-open');
-    document.body.classList.remove('no-scroll');
-    pendingConfirm = null;
-    setTimeout(function () {
-      if (!sheetLayer.classList.contains('is-open')) {
-        sheetLayer.hidden = true;
-        sheetBody.innerHTML = '';
-      }
-    }, 260);
-  }
-
-  function confirmSheet(title, message, yesLabel, onYes, danger) {
-    pendingConfirm = onYes;
-    openSheet(
-      '<div class="sheet-title">' + title + '</div>' +
-      '<p class="confirm-text">' + message + '</p>' +
-      '<div class="sheet-actions">' +
-      '<button type="button" class="btn-ghost" data-act="close-sheet">취소</button>' +
-      '<button type="button" class="btn-primary' + (danger ? ' danger-btn' : '') + '" data-act="confirm-yes">' + yesLabel + '</button>' +
-      '</div>'
-    );
-  }
-
-  /* ---------- 날짜 시트 ---------- */
-  function openDaySheet(dateStr) {
-    var isToday = dateStr === todayStr();
-    openSheet(
-      '<div class="sheet-title">' +
-      '<span id="daySheetTitle">' + fmtDate(dateStr) + '</span>' +
-      (isToday ? '<span class="head-badge">오늘</span>' : '') +
-      '</div>' +
-      '<div class="sheet-section">' +
-      '<div class="sheet-section-head"><h3>일정 · 타임블록</h3><button type="button" class="add-link" data-act="add-event" data-date="' + dateStr + '">+ 추가</button></div>' +
-      '<div class="sheet-list" id="dayEvents"></div>' +
-      '</div>' +
-      '<div class="sheet-section">' +
-      '<div class="sheet-section-head"><h3>핵심 3가지</h3><button type="button" class="add-link" data-act="add-top3" data-date="' + dateStr + '">+ 추가</button></div>' +
-      '<div class="sheet-list" id="dayTop3"></div>' +
-      '</div>' +
-      '<div class="sheet-actions">' +
-      '<button type="button" class="btn-ghost" data-act="go-timeline" data-date="' + dateStr + '">타임라인 보기</button>' +
-      '<button type="button" class="btn-primary" data-act="add-event" data-date="' + dateStr + '">일정 추가</button>' +
-      '</div>'
-    );
-
-    var box = $('#dayEvents');
-    var evs = eventsFor(dateStr);
-    if (!evs.length) {
-      box.appendChild(el('p', 'empty-line', '아직 일정이 없어요. 가볍게 하나 넣어 볼까요?'));
+    if (name === 'notes') {
+      currentNoteId = null;
+      showMemoEditor();
     }
-    evs.forEach(function (ev) {
-      var row = el('div', 'sheet-row' + (ev.done ? ' is-done' : ''));
-      var chk = el('button', 'tl-done-btn');
-      chk.type = 'button'; chk.dataset.id = ev.id; chk.dataset.act = 'toggle-event';
-      chk.setAttribute('aria-label', ev.done ? '완료 취소' : '완료 표시');
-      chk.appendChild(icon('i-check', ''));
-      var main = el('button', 'row-main');
-      main.type = 'button'; main.dataset.id = ev.id; main.dataset.act = 'edit-event';
-      var title = el('span', 'row-title');
-      if (ev.sticker) title.appendChild(icon('s-' + ev.sticker, 'sticker'));
-      title.appendChild(document.createTextNode(' ' + ev.title));
-      main.appendChild(title);
-      main.appendChild(el('span', 'row-sub', ev.start + '~' + ev.end + ' · ' + durText((minutesOf(ev.end) || 0) - (minutesOf(ev.start) || 0))));
-      var x = el('button', 'row-x');
-      x.type = 'button'; x.dataset.id = ev.id; x.dataset.act = 'del-event';
-      x.setAttribute('aria-label', '삭제');
-      x.appendChild(icon('i-x', ''));
-      row.appendChild(chk); row.appendChild(main); row.appendChild(x);
-      box.appendChild(row);
-    });
-
-    var tb = $('#dayTop3');
-    var list = top3Of(dateStr);
-    if (!list.length) tb.appendChild(el('p', 'empty-line', '핵심 3가지를 정해 두면 시작이 쉬워져요.'));
-    list.forEach(function (item) {
-      var row = el('div', 'sheet-row' + (item.done ? ' is-done' : ''));
-      var chk = el('button', 'tl-done-btn');
-      chk.type = 'button'; chk.dataset.id = item.id; chk.dataset.act = 'toggle-top3';
-      chk.setAttribute('aria-label', item.done ? '완료 취소' : '완료');
-      chk.appendChild(icon('i-check', ''));
-      var main = el('button', 'row-main');
-      main.type = 'button'; main.dataset.id = item.id; main.dataset.act = 'edit-top3';
-      main.appendChild(el('span', 'row-title', item.text));
-      var x = el('button', 'row-x');
-      x.type = 'button'; x.dataset.id = item.id; x.dataset.act = 'del-top3';
-      x.setAttribute('aria-label', '삭제');
-      x.appendChild(icon('i-x', ''));
-      row.appendChild(chk); row.appendChild(main); row.appendChild(x);
-      tb.appendChild(row);
-    });
   }
 
-  /* ---------- 일정 폼 ---------- */
-  var formColor = 'pink', formSticker = 'star';
-
-  function openEventSheet(dateStr, ev, prefillTitle, dumpId) {
-    var isEdit = !!ev;
-    var e = ev || {
-      date: dateStr || selectedDate,
-      title: prefillTitle || '',
-      start: '09:00',
-      end: '10:00',
-      color: 'pink',
-      sticker: 'star',
-      done: false
-    };
-    formColor = e.color || 'pink';
-    formSticker = e.sticker || 'star';
-
-    openSheet(
-      '<div class="sheet-title">' + (isEdit ? '일정 수정' : '새 일정') + '</div>' +
-      '<form class="form" id="eventForm" data-id="' + (isEdit ? e.id : '') + '" data-dump="' + (dumpId || '') + '">' +
-      '<label class="field"><span>제목</span><input type="text" name="title" maxlength="60" placeholder="예: 주말 장보기" autocomplete="off" required></label>' +
-      '<label class="field"><span>날짜</span><input type="date" name="date" value="' + escapeHtml(e.date) + '"></label>' +
-      '<div class="field-row">' +
-      '<label class="field"><span>시작</span><input type="time" name="start" value="' + escapeHtml(e.start) + '"></label>' +
-      '<label class="field"><span>종료</span><input type="time" name="end" value="' + escapeHtml(e.end) + '"></label>' +
-      '</div>' +
-      '<div class="field"><span>색상</span><div class="swatch-row" id="colorRow">' +
-      COLORS.map(function (c) {
-        return '<button type="button" class="swatch c-' + c + (c === formColor ? ' is-on' : '') + '" data-color="' + c + '" aria-label="' + c + ' 색"></button>';
-      }).join('') +
-      '</div></div>' +
-      '<div class="field"><span>스티커</span><div class="sticker-row" id="stickerRow2">' +
-      STICKERS.map(function (s) {
-        return '<button type="button" class="sticker-pick' + (s === formSticker ? ' is-on' : '') + '" data-sticker="' + s + '" aria-label="' + s + ' 스티커"><svg class="sticker"><use href="#s-' + s + '"></use></svg></button>';
-      }).join('') +
-      '</div></div>' +
-      '<div class="field"><span>완료</span><div class="sticker-row"><button type="button" class="chip' + (e.done ? ' is-on' : '') + '" id="doneChip">' + (e.done ? '완료했어요' : '아직 안 했어요') + '</button></div></div>' +
-      '<div class="sheet-actions">' +
-      (isEdit ? '<button type="button" class="btn-danger-ghost" data-act="delete-event" data-id="' + e.id + '">삭제</button>' : '') +
-      '<button type="submit" class="btn-primary">저장</button>' +
-      '</div>' +
-      '</form>'
-    );
-
-    var form = $('#eventForm');
-    form.elements.title.value = e.title || '';
-    form.dataset.done = e.done ? '1' : '';
-    setTimeout(function () { if (!isEdit && !e.title) form.elements.title.focus(); }, 300);
-
-    $('#colorRow').addEventListener('click', function (ev2) {
-      var b = ev2.target.closest('[data-color]');
-      if (!b) return;
-      formColor = b.dataset.color;
-      $$('#colorRow .swatch').forEach(function (s) { s.classList.toggle('is-on', s === b); });
-    });
-    $('#stickerRow2').addEventListener('click', function (ev2) {
-      var b = ev2.target.closest('[data-sticker]');
-      if (!b) return;
-      formSticker = b.dataset.sticker;
-      $$('#stickerRow2 .sticker-pick').forEach(function (s) { s.classList.toggle('is-on', s === b); });
-    });
-    $('#doneChip').addEventListener('click', function () {
-      var chip = $('#doneChip');
-      var on = form.dataset.done !== '1';
-      form.dataset.done = on ? '1' : '';
-      chip.classList.toggle('is-on', on);
-      chip.textContent = on ? '완료했어요' : '아직 안 했어요';
-    });
-  }
-
-  function saveEventForm(form) {
-    var titleEl = form.elements.title;
-    var title = titleEl.value.trim();
-    if (!title) {
-      toast('제목을 적어주세요');
-      titleEl.focus();
-      return;
-    }
-    var date = form.elements.date.value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = selectedDate;
-    var start = form.elements.start.value || '09:00';
-    var end = form.elements.end.value || '';
-    var s = minutesOf(start);
-    var t = minutesOf(end);
-    if (!isFinite(s)) s = 9 * 60;
-    if (!isFinite(t) || t <= s) t = Math.min(s + 30, 24 * 60);
-    start = hhmm(s);
-    end = hhmm(t);
-
-    var id = form.dataset.id;
-    var done = form.dataset.done === '1';
-    if (id) {
-      var ev = state.events.find(function (x) { return x.id === id; });
-      if (ev) {
-        ev.title = title; ev.date = date; ev.start = start; ev.end = end;
-        ev.color = formColor; ev.sticker = formSticker; ev.done = done;
-      }
-    } else {
-      state.events.push({
-        id: uid(), date: date, title: title, start: start, end: end,
-        color: formColor, sticker: formSticker, done: done
-      });
-    }
-
-    var dumpId = form.dataset.dump;
-    if (dumpId) {
-      state.dumps = state.dumps.filter(function (d) { return d.id !== dumpId; });
-    }
-
-    selectedDate = date;
-    tlDate = date;
-    var d = parseYmd(date);
-    viewYM = { y: d.getFullYear(), m: d.getMonth() };
-    save();
-    renderCalendar();
-    renderDayPanels();
-    renderTimeline();
-    renderDumps();
-    closeSheet();
-    toast('일정을 저장했어요');
-  }
-
-  function deleteEvent(id) {
-    var ev = state.events.find(function (x) { return x.id === id; });
-    if (!ev) return;
-    confirmSheet('일정 삭제', '"' + escapeHtml(ev.title) + '" 일정을 지울까요?', '지우기', function () {
-      state.events = state.events.filter(function (x) { return x.id !== id; });
-      save();
-      renderCalendar();
-      renderDayPanels();
-      renderTimeline();
-      closeSheet();
-      toast('일정을 지웠어요');
-    }, true);
-  }
-
-  function toggleEvent(id) {
-    var ev = state.events.find(function (x) { return x.id === id; });
-    if (!ev) return;
-    ev.done = !ev.done;
-    save();
-    renderCalendar();
-    renderDayPanels();
-    renderTimeline();
-    if (!$('#sheetLayer').hidden) openDaySheet(ev.date);
-  }
-
-  /* ---------- TOP3 동작 ---------- */
-  function addTop3(dateStr, text) {
-    text = (text || '').trim();
-    if (!text) return false;
-    var list = top3Of(dateStr);
-    if (list.length >= 3) {
-      toast('핵심은 3개까지예요. 하나 지우고 넣어요');
-      return false;
-    }
-    list.push({ id: uid(), text: text, done: false });
-    save();
-    return true;
-  }
-  function toggleTop3(id) {
-    var found = null;
-    Object.keys(state.top3).forEach(function (k) {
-      (state.top3[k] || []).forEach(function (t) { if (t.id === id) found = { date: k, item: t }; });
-    });
-    if (!found) return;
-    found.item.done = !found.item.done;
-    save();
-    renderDayPanels();
-    if (!$('#sheetLayer').hidden) openDaySheet(found.date);
-  }
-  function deleteTop3(id) {
-    var changedDate = null;
-    Object.keys(state.top3).forEach(function (k) {
-      var before = state.top3[k] || [];
-      var after = before.filter(function (t) { return t.id !== id; });
-      if (after.length !== before.length) { state.top3[k] = after; changedDate = k; }
-    });
-    if (!changedDate) return;
-    save();
-    renderDayPanels();
-    if (!$('#sheetLayer').hidden) openDaySheet(changedDate);
-  }
-  function openTop3Edit(id) {
-    var found = null;
-    Object.keys(state.top3).forEach(function (k) {
-      (state.top3[k] || []).forEach(function (t) { if (t.id === id) found = t; });
-    });
-    if (!found) return;
-    openSheet(
-      '<div class="sheet-title">핵심 할 일 수정</div>' +
-      '<form class="form" id="top3EditForm" data-id="' + id + '">' +
-      '<label class="field"><span>할 일</span><input type="text" name="text" maxlength="60" value=""></label>' +
-      '<div class="sheet-actions"><button type="submit" class="btn-primary">저장</button></div>' +
-      '</form>'
-    );
-    var f = $('#top3EditForm');
-    f.elements.text.value = found.text;
-    setTimeout(function () { f.elements.text.focus(); }, 250);
-  }
-  function openTop3Add(dateStr) {
-    openSheet(
-      '<div class="sheet-title">' + fmtDate(dateStr) + ' 핵심 할 일</div>' +
-      '<form class="form" id="top3AddForm" data-date="' + dateStr + '">' +
-      '<label class="field"><span>오늘 꼭 끝낼 한 가지</span><input type="text" name="text" maxlength="60" placeholder="예: 영어 단어 10개 복습" autocomplete="off" required></label>' +
-      '<div class="sheet-actions"><button type="submit" class="btn-primary">추가</button></div>' +
-      '</form>'
-    );
-    setTimeout(function () { var i = $('#top3AddForm [name=text]'); if (i) i.focus(); }, 250);
-  }
-
-  /* ---------- 메모 동작 ---------- */
-  var noteColor = 'n-pink', notePinned = false, noteSticker = '';
-  function openNoteSheet(id, prefill) {
-    var note = id ? state.notes.find(function (n) { return n.id === id; }) : null;
-    noteColor = note ? note.color : 'n-pink';
-    notePinned = note ? !!note.pinned : false;
-    noteSticker = note && note.sticker ? note.sticker : '';
-    openSheet(
-      '<div class="sheet-title">' + (note ? '메모 수정' : '새 메모') + '</div>' +
-      '<form class="form" id="noteForm" data-id="' + (note ? note.id : '') + '">' +
-      '<label class="field"><span>내용</span><textarea name="text" maxlength="1200" placeholder="자유롭게 적어 두세요"></textarea></label>' +
-      '<div class="field"><span>색</span><div class="swatch-row" id="noteColorRow">' +
-      NOTE_COLORS.map(function (c) {
-        return '<button type="button" class="swatch ' + c + (c === noteColor ? ' is-on' : '') + '" data-color="' + c + '" aria-label="메모 색"></button>';
-      }).join('') +
-      '</div></div>' +
-      '<div class="field"><span>스티커</span><div class="sticker-row" id="noteStickerRow">' +
-      '<button type="button" class="sticker-pick' + (noteSticker === '' ? ' is-on' : '') + '" data-sticker="" aria-label="스티커 없음"><span class="no-sticker">없음</span></button>' +
-      STICKERS.map(function (st) {
-        return '<button type="button" class="sticker-pick' + (st === noteSticker ? ' is-on' : '') + '" data-sticker="' + st + '" aria-label="' + st + ' 스티커"><svg class="sticker"><use href="#s-' + st + '"></use></svg></button>';
-      }).join('') +
-      '</div></div>' +
-      '<div class="field"><span>고정</span><div class="sticker-row"><button type="button" class="chip' + (notePinned ? ' is-on' : '') + '" id="pinChip">위에 고정</button></div></div>' +
-      '<div class="sheet-actions">' +
-      (note ? '<button type="button" class="btn-danger-ghost" data-act="delete-note" data-id="' + note.id + '">삭제</button>' : '') +
-      '<button type="submit" class="btn-primary">저장</button></div>' +
-      '</form>'
-    );
-    var f = $('#noteForm');
-    f.elements.text.value = note ? note.text : (prefill || '');
-    setTimeout(function () { f.elements.text.focus(); }, 260);
-
-    $('#noteColorRow').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-color]');
-      if (!b) return;
-      noteColor = b.dataset.color;
-      $$('#noteColorRow .swatch').forEach(function (s) { s.classList.toggle('is-on', s === b); });
-    });
-    $('#pinChip').addEventListener('click', function () {
-      notePinned = !notePinned;
-      this.classList.toggle('is-on', notePinned);
-    });
-    $('#noteStickerRow').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-sticker]');
-      if (!b) return;
-      noteSticker = b.dataset.sticker || '';
-      $$('#noteStickerRow .sticker-pick').forEach(function (s2) { s2.classList.toggle('is-on', s2 === b); });
-    });
-  }
-
-  function saveNoteForm(form) {
-    var text = form.elements.text.value.trim();
-    if (!text) { toast('내용을 적어주세요'); form.elements.text.focus(); return; }
-    var id = form.dataset.id;
-    if (id) {
-      var n = state.notes.find(function (x) { return x.id === id; });
-      if (n) { n.text = text; n.color = noteColor; n.pinned = notePinned; n.sticker = noteSticker; n.updatedAt = Date.now(); }
-    } else {
-      state.notes.push({ id: uid(), text: text, color: noteColor, pinned: notePinned, sticker: noteSticker, updatedAt: Date.now() });
-    }
-    save();
-    renderNotes();
-    closeSheet();
-    toast('메모를 저장했어요');
-  }
-
-  function deleteNote(id) {
-    confirmSheet('메모 삭제', '이 메모를 지울까요?', '지우기', function () {
-      state.notes = state.notes.filter(function (n) { return n.id !== id; });
-      save();
-      renderNotes();
-      closeSheet();
-      toast('메모를 지웠어요');
-    }, true);
-  }
-
-  /* ---------- 자유 메모장 ---------- */
-  function addScratch(dateStr, text) {
-    text = (text || '').trim();
-    if (!text) return false;
-    scratchOf(dateStr).push({ id: uid(), text: text, createdAt: Date.now() });
-    save();
-    renderDayPanels();
-    return true;
-  }
-  function deleteScratch(dateStr, id) {
-    state.scratch[dateStr] = scratchOf(dateStr).filter(function (s) { return s.id !== id; });
-    save();
-    renderDayPanels();
-  }
-
-  /* ---------- 데이터 백업 ---------- */
+  /* =========================================================
+     데이터 백업
+     ========================================================= */
   function exportData() {
     var json = JSON.stringify(state, null, 2);
     openSheet(
@@ -1230,7 +1655,6 @@
     area.value = json;
     area.style.minHeight = '190px';
   }
-
   function downloadJson() {
     var json = JSON.stringify(state, null, 2);
     try {
@@ -1250,7 +1674,6 @@
       toast('이 브라우저에서는 복사를 이용해 주세요');
     }
   }
-
   function copyJson() {
     var area = $('#exportArea');
     if (!area) return;
@@ -1270,20 +1693,20 @@
       toast('복사했어요');
     } catch (e) { toast('길게 눌러 복사해 주세요'); }
   }
-
   function importFile(file) {
     var reader = new FileReader();
     reader.onload = function () {
       try {
         var data = JSON.parse(String(reader.result));
-        if (!data || typeof data !== 'object' || !Array.isArray(data.events)) throw new Error('bad');
-        state = Object.assign(blankState(), data);
-        state.focus = Object.assign(blankState().focus, data.focus || {});
-        state.focus.log = (data.focus && data.focus.log) || {};
-        save();
+        var st = normalizeState(data);
+        if (!st) throw new Error('bad');
+        state = st;
+        if (!state.notes.length) state.notes.push(newNote(''));
+        currentNoteId = null;
         timerFromState();
+        save();
         renderAll();
-        if (timer.running) startTicker(); else stopTicker();
+        if (memoMode === 'editor') showMemoEditor();
         closeSheet();
         toast('불러왔어요');
       } catch (e) {
@@ -1293,28 +1716,23 @@
     reader.readAsText(file);
   }
 
-  /* ---------- 유틸 ---------- */
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
-  /* ---------- 전체 렌더 ---------- */
+  /* =========================================================
+     전체 렌더
+     ========================================================= */
   function renderAll() {
     applyLook();
     renderHeader();
     renderCalendar();
-    renderDayPanels();
     renderTimeline();
     renderTimer();
     renderFocusStat();
     renderDumps();
-    renderNotes();
     renderDecor();
   }
 
-  /* ---------- 시트 이벤트 ---------- */
+  /* =========================================================
+     시트 이벤트
+     ========================================================= */
   function onSheetClick(e) {
     var t = e.target.closest('[data-act]');
     if (!t) return;
@@ -1334,10 +1752,10 @@
       case 'add-event':
         openEventSheet(date || selectedDate);
         break;
-      case 'edit-event':
+      case 'edit-ev':
         (function () {
-          var ev = state.events.find(function (x) { return x.id === id; });
-          if (ev) openEventSheet(ev.date, ev);
+          var ev = findEvent(id);
+          if (ev) openEventSheet(ev.startDate, ev);
         })();
         break;
       case 'toggle-event':
@@ -1363,17 +1781,10 @@
         selectedDate = tlDate;
         syncMonthToDate();
         renderCalendar();
-        renderDayPanels();
         closeSheet();
-        switchTab('timeline');
         renderTimeline();
+        switchTab('timeline');
         requestAnimationFrame(scrollTimelineToNow);
-        break;
-      case 'open-note':
-        openNoteSheet(id);
-        break;
-      case 'delete-note':
-        deleteNote(id);
         break;
       case 'copy-json':
         copyJson();
@@ -1388,8 +1799,10 @@
 
   function onSheetSubmit(e) {
     var form = e.target;
-    if (form.id === 'eventForm') { e.preventDefault(); saveEventForm(form); }
-    else if (form.id === 'top3EditForm') {
+    if (form.id === 'eventForm') {
+      e.preventDefault();
+      saveEventForm(form);
+    } else if (form.id === 'top3EditForm') {
       e.preventDefault();
       var txt = form.elements.text.value.trim();
       if (!txt) { toast('할 일을 적어주세요'); return; }
@@ -1397,21 +1810,15 @@
         (state.top3[k] || []).forEach(function (t) { if (t.id === form.dataset.id) t.text = txt; });
       });
       save();
-      renderDayPanels();
-      closeSheet();
+      if (!$('#sheetLayer').hidden) openDaySheet(selectedDate);
       toast('수정했어요');
-    }
-    else if (form.id === 'top3AddForm') {
+    } else if (form.id === 'top3AddForm') {
       e.preventDefault();
-      var v = form.elements.text.value;
-      if (addTop3(form.dataset.date, v)) {
-        renderDayPanels();
-        closeSheet();
+      if (addTop3(form.dataset.date, form.elements.text.value)) {
+        openDaySheet(form.dataset.date);
         toast('핵심 할 일에 넣었어요');
       }
-    }
-    else if (form.id === 'noteForm') { e.preventDefault(); saveNoteForm(form); }
-    else if (form.id === 'customTimerForm') {
+    } else if (form.id === 'customTimerForm') {
       e.preventDefault();
       var min = Number(form.elements.minutes.value);
       if (!isFinite(min) || min < 1 || min > 180) { toast('1~180분 사이로 정해 주세요'); return; }
@@ -1427,100 +1834,67 @@
     }
   }
 
-  /* ---------- 초기화 ---------- */
+  /* =========================================================
+     초기화
+     ========================================================= */
   function init() {
     sheetLayer = $('#sheetLayer');
     sheetBody = $('#sheetBody');
+    memoPaper = $('#memoPaper');
+    memoPane = $('#memoPane');
+    memoListPane = $('#memoListPane');
 
-    // 탭
+    if (boot.legacy) save();
+    $('#views').classList.add('is-locked');
+
+    /* 탭 */
     $('#tabbar').addEventListener('click', function (e) {
       var b = e.target.closest('.tab');
       if (b) switchTab(b.dataset.tab);
     });
 
-    // 헤더 오늘
+    /* 헤더 오늘 */
     $('#btnToday').addEventListener('click', function () {
       selectedDate = todayStr();
       tlDate = todayStr();
       var d = new Date();
       viewYM = { y: d.getFullYear(), m: d.getMonth() };
       renderCalendar();
-      renderDayPanels();
       renderTimeline();
       switchTab('calendar');
       $('#views').scrollTop = 0;
     });
 
-    // 달력
+    /* 달력 */
     $('#calPrev').addEventListener('click', function () { moveMonth(-1); });
     $('#calNext').addEventListener('click', function () { moveMonth(1); });
     $('#calTitle').addEventListener('click', function () {
       var d = new Date();
       viewYM = { y: d.getFullYear(), m: d.getMonth() };
+      selectedDate = todayStr();
       renderCalendar();
-    });
-    $('#calGrid').addEventListener('click', function (e) {
-      var b = e.target.closest('.cal-day');
-      if (!b || b.classList.contains('is-empty') || !b.dataset.date) return;
-      selectedDate = b.dataset.date;
-      tlDate = selectedDate;
-      renderCalendar();
-      renderDayPanels();
-      renderTimeline();
-      openDaySheet(selectedDate);
     });
     $('#calAddBtn').addEventListener('click', function () {
-      openEventSheet(selectedDate);
+      openEventSheet(addDateForView());
     });
-
-    // 핵심 3가지
-    $('#top3Form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var input = $('#top3Input');
-      if (addTop3(selectedDate, input.value)) {
-        input.value = '';
-        renderDayPanels();
+    $('#calWeeks').addEventListener('click', function (e) {
+      var bar = e.target.closest('.ev-bar');
+      if (bar) {
+        var ev = findEvent(bar.dataset.id);
+        if (ev) openEventSheet(ev.startDate, ev);
+        return;
       }
-    });
-    $('#top3List').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-act]');
-      if (!b) return;
-      if (b.dataset.act === 'toggle-top3') toggleTop3(b.dataset.id);
-      else if (b.dataset.act === 'edit-top3') openTop3Edit(b.dataset.id);
-      else if (b.dataset.act === 'del-top3') deleteTop3(b.dataset.id);
+      var cell = e.target.closest('.cal-cell');
+      if (cell && cell.dataset.date) openDaySheet(cell.dataset.date);
     });
 
-    // 자유 메모장
-    $('#scratchForm').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var input = $('#scratchInput');
-      if (addScratch(selectedDate, input.value)) input.value = '';
-    });
-    $('#scratchList').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-act]');
-      if (!b) return;
-      var item = scratchOf(selectedDate).find(function (s) { return s.id === b.dataset.id; });
-      if (!item) return;
-      if (b.dataset.act === 'scratch-to-top3') {
-        if (addTop3(selectedDate, item.text)) {
-          deleteScratch(selectedDate, item.id);
-          toast('핵심 할 일로 옮겼어요');
-        }
-      } else if (b.dataset.act === 'scratch-to-event') {
-        openEventSheet(selectedDate, null, item.text);
-      } else if (b.dataset.act === 'del-scratch') {
-        deleteScratch(selectedDate, item.id);
-      }
-    });
-
-    // 타임라인
+    /* 타임블록 */
     $('#tlPrev').addEventListener('click', function () {
       tlDate = addDays(tlDate, -1);
       selectedDate = tlDate;
       syncMonthToDate();
       renderTimeline();
       renderCalendar();
-      renderDayPanels();
     });
     $('#tlNext').addEventListener('click', function () {
       tlDate = addDays(tlDate, 1);
@@ -1528,23 +1902,26 @@
       syncMonthToDate();
       renderTimeline();
       renderCalendar();
-      renderDayPanels();
     });
-    $('#tlDateBtn').addEventListener('click', function () {
-      openDaySheet(tlDate);
-    });
+    $('#tlDateBtn').addEventListener('click', function () { openDaySheet(tlDate); });
     $('#tlAdd').addEventListener('click', function () { openEventSheet(tlDate); });
     $('#tlGrid').addEventListener('click', function (e) {
       var b = e.target.closest('[data-act]');
       if (!b) return;
       if (b.dataset.act === 'toggle-event') toggleEvent(b.dataset.id);
-      else if (b.dataset.act === 'edit-event') {
-        var ev = state.events.find(function (x) { return x.id === b.dataset.id; });
-        if (ev) openEventSheet(ev.date, ev);
+      else if (b.dataset.act === 'edit-ev') {
+        var ev = findEvent(b.dataset.id);
+        if (ev) openEventSheet(ev.startDate, ev);
       }
     });
+    $('#tlAllday').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act]');
+      if (!b) return;
+      var ev = findEvent(b.dataset.id);
+      if (ev) openEventSheet(ev.startDate, ev);
+    });
 
-    // 집중
+    /* 집중 */
     $('#presetRow').addEventListener('click', function (e) {
       var b = e.target.closest('.chip');
       if (!b) return;
@@ -1575,7 +1952,7 @@
       $('#confetti').innerHTML = '';
     });
 
-    // 딴생각
+    /* 딴생각 */
     $('#dumpForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var input = $('#dumpInput');
@@ -1592,34 +1969,111 @@
       if (b.dataset.act === 'dump-to-top3') {
         if (addTop3(todayStr(), d.text)) {
           state.dumps = state.dumps.filter(function (x) { return x.id !== d.id; });
-          save(); renderDumps(); renderDayPanels();
+          save(); renderDumps();
           toast('오늘 핵심 할 일로 옮겼어요');
         }
       } else if (b.dataset.act === 'dump-to-event') {
-        openEventSheet(todayStr(), null, d.text, d.id);
+        openEventSheet(todayStr());
+        var input = $('#eventForm [name=title]');
+        if (input) { input.value = d.text; }
       } else if (b.dataset.act === 'dump-to-note') {
-        state.notes.push({ id: uid(), text: d.text, color: 'n-butter', pinned: false, updatedAt: Date.now() });
+        flushMemo();
+        var n = notesSorted()[0];
+        if (!n) { n = newNote(''); state.notes.push(n); }
+        n.text = (n.text ? n.text + '\n' : '') + d.text;
+        n.updatedAt = Date.now();
         state.dumps = state.dumps.filter(function (x) { return x.id !== d.id; });
-        save(); renderDumps(); renderNotes();
-        toast('메모로 옮겼어요');
+        save(); renderDumps();
+        toast('메모로 옮겼어요. 메모 탭에서 확인해요');
       } else if (b.dataset.act === 'del-dump') {
         state.dumps = state.dumps.filter(function (x) { return x.id !== d.id; });
         save(); renderDumps();
       }
     });
 
-    // 메모
-    $('#noteAdd').addEventListener('click', function () { openNoteSheet(null); });
-    $('#noteSearch').addEventListener('input', function (e) {
-      noteQuery = e.target.value;
-      renderNotes();
+    /* 메모 */
+    memoPaper.addEventListener('input', onMemoInput);
+    memoPaper.addEventListener('keydown', onMemoKeydown);
+    memoPaper.addEventListener('beforeinput', onMemoBeforeInput);
+    memoPaper.addEventListener('paste', onMemoPaste);
+    memoPaper.addEventListener('click', onMemoClick);
+    memoPaper.addEventListener('focus', function () {
+      if (!memoLines().length) {
+        memoPaper.appendChild(buildLine({ check: false, text: '' }));
+        setCaret(memoPaper.querySelector('.memo-line'), 0);
+      }
     });
-    $('#notesGrid').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-act="open-note"]');
-      if (b) openNoteSheet(b.dataset.id);
+    memoPaper.addEventListener('blur', function () {
+      saveMemoSoon();
+      normalizePaper();
+    });
+    document.addEventListener('selectionchange', function () {
+      if (document.activeElement === memoPaper) rememberCaret();
+    });
+    ['mousedown', 'pointerdown'].forEach(function (evt) {
+      $('#memoToolbar').addEventListener(evt, function (e) {
+        if (e.target.closest('.memo-tool')) e.preventDefault();
+      });
+    });
+    $('#memoCheckBtn').addEventListener('click', function () {
+      toggleCheckAtCaret();
+      try { memoPaper.focus({ preventScroll: true }); } catch (e) {}
+    });
+    $('#memoClearDone').addEventListener('click', clearDoneLines);
+    $('#memoClearAll').addEventListener('click', clearMemo);
+    $('#memoDelBtn').addEventListener('click', function () {
+      if (currentNoteId) deleteNoteById(currentNoteId);
+    });
+    $('#memoNewBtn').addEventListener('click', newMemo);
+    $('#memoNewTop').addEventListener('click', newMemo);
+    $('#memoListBtn').addEventListener('click', showMemoList);
+
+    $('#memoList').addEventListener('click', function (e) {
+      if (swipeAt && Date.now() - swipeAt < 350) return;
+      var row = e.target.closest('.ml-row');
+      var b = e.target.closest('[data-act]');
+      if (!b) {
+        if (row && row.classList.contains('is-open')) row.classList.remove('is-open');
+        return;
+      }
+      if (b.dataset.act === 'open-memo') {
+        if (row && row.classList.contains('is-open')) { row.classList.remove('is-open'); return; }
+        showMemoEditor(b.dataset.id);
+      } else if (b.dataset.act === 'del-note') {
+        deleteNoteById(b.dataset.id);
+      }
     });
 
-    // 꾸미기
+    var swipe = null;
+    var swipeAt = 0;
+    $('#memoList').addEventListener('touchstart', function (e) {
+      var row = e.target.closest('.ml-row');
+      if (!row) return;
+      swipe = { row: row, x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false };
+    }, { passive: true });
+    $('#memoList').addEventListener('touchmove', function (e) {
+      if (!swipe) return;
+      var dx = e.touches[0].clientX - swipe.x;
+      var dy = e.touches[0].clientY - swipe.y;
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+        swipe.moved = true;
+        swipe.row.classList.toggle('is-open', dx < 0);
+        $$('.ml-row', $('#memoList')).forEach(function (r) {
+          if (r !== swipe.row) r.classList.remove('is-open');
+        });
+      }
+    }, { passive: true });
+    $('#memoList').addEventListener('touchend', function () {
+      if (swipe && swipe.moved) swipeAt = Date.now();
+      swipe = null;
+    }, { passive: true });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) flushMemo();
+    });
+    window.addEventListener('pagehide', flushMemo);
+
+    /* 꾸미기 */
     $('#themeRow').addEventListener('click', function (e) {
       var b = e.target.closest('[data-theme]');
       if (!b) return;
@@ -1651,31 +2105,35 @@
         tlDate = todayStr();
         var d = new Date();
         viewYM = { y: d.getFullYear(), m: d.getMonth() };
+        currentNoteId = null;
         timerFromState();
         save();
         renderAll();
         closeSheet();
+        if (memoMode === 'editor') showMemoEditor();
         toast('예시로 다시 채웠어요');
       });
     });
     $('#clearBtn').addEventListener('click', function () {
       confirmSheet('전체 비우기', '일정·메모·할 일·딴생각이 <b>모두 지워져요</b>. 되돌릴 수 없어요.', '모두 지우기', function () {
         state = blankState();
-        state.seeded = true;
+        state.notes.push(newNote(''));
         selectedDate = todayStr();
         tlDate = todayStr();
         var d = new Date();
         viewYM = { y: d.getFullYear(), m: d.getMonth() };
+        currentNoteId = null;
         timer.total = 1500; timer.remaining = 1500; timer.running = false; timer.endsAt = 0;
         stopTicker();
         save();
         renderAll();
         closeSheet();
+        if (memoMode === 'editor') showMemoEditor();
         toast('깨끗하게 비웠어요');
       }, true);
     });
 
-    // 시트
+    /* 시트 */
     sheetLayer.addEventListener('click', function (e) {
       if (e.target.closest('[data-close]')) { closeSheet(); return; }
       onSheetClick(e);
@@ -1688,28 +2146,32 @@
       }
     });
 
-    // 지금 선 주기 갱신
     setInterval(function () {
       if (tlDate === todayStr() && $('#view-timeline').classList.contains('is-active')) renderTimeline();
     }, 60000);
 
-    // 상태 복원
+    /* 상태 복원 */
     applyLook();
     timerFromState();
     renderAll();
+    renderMemo();
     if (timer.running) startTicker();
 
-    // 서비스 워커
-    if ('serviceWorker' in navigator && navigator.serviceWorker && /^https?:$/.test(location.protocol)) {
+    /* 서비스 워커 */
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      var hadController = !!navigator.serviceWorker.controller;
+      var refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController || refreshing) return;
+        refreshing = true;
+        location.reload();
+      });
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
+          if (reg && reg.update) reg.update().catch(function () {});
+        }).catch(function () {});
       });
     }
-  }
-
-  function syncMonthToDate() {
-    var d = parseYmd(selectedDate);
-    viewYM = { y: d.getFullYear(), m: d.getMonth() };
   }
 
   if (document.readyState === 'loading') {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>파스텔 플래너</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="광고 없는 파스텔 타임블록 · 집중 플래너">
+<meta name="description" content="광고 없는 파스텔 월간 캘린더 · 타임블록 · 집중 플래너">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="color-scheme" content="light">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png" type="image/png">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body data-theme="buttercream" data-sticker="pastel">
 
@@ -72,9 +72,11 @@
     <symbol id="i-cal" viewBox="0 0 24 24">
       <rect x="3.4" y="5" width="17.2" height="15" rx="4.4" fill="none" stroke="currentColor" stroke-width="1.7"/>
       <path d="M7.6 3.4v3.2M16.4 3.4v3.2M3.4 10.2h17.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-      <circle cx="8.4" cy="14.2" r="1.1" fill="currentColor"/>
-      <circle cx="12" cy="14.2" r="1.1" fill="currentColor"/>
-      <circle cx="15.6" cy="14.2" r="1.1" fill="currentColor"/>
+      <circle cx="8" cy="14" r="1.05" fill="currentColor"/>
+      <circle cx="12" cy="14" r="1.05" fill="currentColor"/>
+      <circle cx="16" cy="14" r="1.05" fill="currentColor"/>
+      <circle cx="8" cy="17.4" r="1.05" fill="currentColor"/>
+      <circle cx="12" cy="17.4" r="1.05" fill="currentColor"/>
     </symbol>
     <symbol id="i-blocks" viewBox="0 0 24 24">
       <path d="M5.6 3.8v16.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -87,8 +89,9 @@
       <circle cx="12" cy="12" r="3.4" fill="currentColor"/>
     </symbol>
     <symbol id="i-notes" viewBox="0 0 24 24">
-      <path d="M4.6 6.6A2.6 2.6 0 017.2 4h9.6a2.6 2.6 0 012.6 2.6v7.6L14.2 20H7.2a2.6 2.6 0 01-2.6-2.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-      <path d="M19.4 14.2h-3.3a2 2 0 00-2 2V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M5.4 4.6h13.2v9.2L13.4 19.4H5.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M18.6 13.8h-3.4a1.8 1.8 0 00-1.8 1.8v3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M8.4 8.4h7.2M8.4 11.6h4.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </symbol>
     <symbol id="i-decor" viewBox="0 0 24 24">
       <path d="M11.8 3.4l1.9 5.5 5.5 1.9-5.5 1.9-1.9 5.5-1.9-5.5-5.5-1.9 5.5-1.9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
@@ -103,11 +106,24 @@
     <symbol id="i-x" viewBox="0 0 24 24">
       <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     </symbol>
-    <symbol id="i-pin" viewBox="0 0 24 24">
-      <path d="M9 3.8h6l-.8 5 3 3.6v1.8h-4.4v5.4L12 21.4l-.8-1.8v-5.4H6.8v-1.8l3-3.6z" fill="currentColor"/>
-    </symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24">
       <path d="M4.6 12h13.6M13.4 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-back" viewBox="0 0 24 24">
+      <path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-next" viewBox="0 0 24 24">
+      <path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-checks" viewBox="0 0 24 24">
+      <circle cx="6.4" cy="6.6" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+      <path d="M5.4 6.7l.8 1 1.3-1.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="6.4" cy="16.4" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2 2"/>
+      <path d="M11.4 6.6h7.2M11.4 10.4h5M11.4 16.4h7.2M11.4 20h4.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M5.4 7.4h13.2M9.6 7.4V5.7c0-.7.5-1.2 1.2-1.2h2.4c.7 0 1.2.5 1.2 1.2v1.7M7.2 7.4l.7 10.5c.1 1 .9 1.7 1.9 1.7h4.4c1 0 1.8-.7 1.9-1.7l.7-10.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10.4 10.6v5.6M13.6 10.6v5.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </symbol>
   </defs>
 </svg>
@@ -126,75 +142,46 @@
 
   <main class="views" id="views">
 
-    <!-- ============ 달력 ============ -->
-    <section class="view is-active" id="view-calendar" aria-label="달력">
-      <div class="card cal-card">
-        <div class="cal-head">
-          <button type="button" class="icon-btn" id="calPrev" aria-label="이전 달">
-            <svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <button type="button" class="cal-title" id="calTitle">2026년 12월</button>
-          <button type="button" class="icon-btn" id="calNext" aria-label="다음 달">
-            <svg viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
-        <div class="cal-week" aria-hidden="true">
-          <span class="is-sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="is-sat">토</span>
-        </div>
-        <div class="cal-grid" id="calGrid"></div>
-        <button type="button" class="cal-add" id="calAddBtn">
-          <svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg>
-          <span id="calAddLabel">오늘 일정 추가</span>
+    <!-- ============ 월간 달력 ============ -->
+    <section class="view is-active" id="view-calendar" aria-label="월간 달력">
+      <div class="cal-top">
+        <button type="button" class="cal-title" id="calTitle">2026년 12월</button>
+        <button type="button" class="icon-btn cal-nav" id="calPrev" aria-label="이전 달">
+          <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
+        </button>
+        <button type="button" class="icon-btn cal-nav" id="calNext" aria-label="다음 달">
+          <svg viewBox="0 0 24 24"><use href="#i-next"/></svg>
+        </button>
+        <button type="button" class="cal-new" id="calAddBtn" aria-label="일정 추가">
+          <svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>
+          <span>일정</span>
         </button>
       </div>
-
-      <div class="card top3-card">
-        <div class="card-head">
-          <h2 id="top3Title">오늘의 핵심 3가지</h2>
-          <span class="head-badge" id="top3Count">0/3</span>
-        </div>
-        <ul class="top3-list" id="top3List"></ul>
-        <form class="inline-form" id="top3Form" autocomplete="off">
-          <input type="text" id="top3Input" maxlength="60" placeholder="오늘 꼭 끝낼 한 가지" aria-label="핵심 할 일 입력">
-          <button type="submit" class="mini-add" aria-label="추가">
-            <svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>
-          </button>
-        </form>
+      <div class="cal-weekhead" aria-hidden="true">
+        <span class="is-sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="is-sat">토</span>
       </div>
-
-      <div class="card scratch-card">
-        <div class="card-head">
-          <h2>자유 메모장</h2>
-          <span class="muted" id="scratchHint">생각나는 대로 쓱</span>
-        </div>
-        <ul class="scratch-list" id="scratchList"></ul>
-        <form class="inline-form" id="scratchForm" autocomplete="off">
-          <input type="text" id="scratchInput" maxlength="120" placeholder="잡생각 · 아이디어 · 할 일 후보" aria-label="자유 메모 입력">
-          <button type="submit" class="mini-add" aria-label="추가">
-            <svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>
-          </button>
-        </form>
-      </div>
+      <div class="cal-weeks" id="calWeeks"></div>
     </section>
 
     <!-- ============ 타임블록 ============ -->
     <section class="view" id="view-timeline" aria-label="타임블록">
       <div class="tl-head card">
         <button type="button" class="icon-btn" id="tlPrev" aria-label="이전 날">
-          <svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 24 24"><use href="#i-back"/></svg>
         </button>
         <button type="button" class="tl-date" id="tlDateBtn">
-          <strong id="tlDateLabel">12월 5일 (금)</strong>
+          <strong id="tlDateLabel">12월 5일 (토)</strong>
           <span id="tlDateSub">오늘</span>
         </button>
         <button type="button" class="icon-btn" id="tlNext" aria-label="다음 날">
-          <svg viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 24 24"><use href="#i-next"/></svg>
         </button>
         <button type="button" class="btn-primary btn-sm" id="tlAdd">
           <svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg> 블록
         </button>
       </div>
       <div class="tl-summary" id="tlSummary"></div>
+      <div class="tl-allday" id="tlAllday" hidden></div>
       <div class="tl-wrap card" id="tlWrap">
         <div class="tl-grid" id="tlGrid"></div>
       </div>
@@ -244,16 +231,45 @@
 
     <!-- ============ 메모 ============ -->
     <section class="view" id="view-notes" aria-label="메모">
-      <div class="notes-head">
-        <div class="search-box">
-          <svg viewBox="0 0 24 24" class="ic"><circle cx="10.8" cy="10.8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15.6 15.6l4.2 4.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
-          <input type="search" id="noteSearch" placeholder="메모 검색" aria-label="메모 검색">
+      <div class="memo-wrap" id="memoPane">
+        <div class="memo-bar">
+          <button type="button" class="memo-back" id="memoListBtn">
+            <svg viewBox="0 0 24 24" class="ic"><use href="#i-back"/></svg>
+            메모 목록
+          </button>
+          <span class="memo-meta" id="memoMeta"></span>
+          <button type="button" class="memo-icon" id="memoDelBtn" aria-label="이 메모 삭제">
+            <svg viewBox="0 0 24 24"><use href="#i-trash"/></svg>
+          </button>
         </div>
-        <button type="button" class="btn-primary btn-sm" id="noteAdd">
-          <svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg> 메모
-        </button>
+        <div class="memo-paper" id="memoPaper" contenteditable="true" role="textbox" aria-multiline="true"
+             aria-label="메모 내용" spellcheck="false" data-ph="여기를 탭해서 바로 적어보세요"></div>
+        <div class="memo-toolbar" id="memoToolbar">
+          <button type="button" class="memo-tool" id="memoCheckBtn">
+            <svg viewBox="0 0 24 24" class="ic"><use href="#i-checks"/></svg>
+            체크리스트
+          </button>
+          <button type="button" class="memo-tool" id="memoClearDone">
+            <svg viewBox="0 0 24 24" class="ic"><use href="#i-check"/></svg>
+            완료 지우기
+          </button>
+          <button type="button" class="memo-tool danger" id="memoClearAll">비우기</button>
+          <button type="button" class="memo-new" id="memoNewBtn" aria-label="새 메모">
+            <svg viewBox="0 0 24 24"><use href="#i-plus"/></svg>
+          </button>
+        </div>
       </div>
-      <div class="notes-grid" id="notesGrid"></div>
+
+      <div class="memolist-wrap" id="memoListPane" hidden>
+        <div class="memolist-head">
+          <h2>메모 <span class="memo-count" id="memoCount"></span></h2>
+          <button type="button" class="btn-primary btn-sm" id="memoNewTop">
+            <svg viewBox="0 0 24 24" class="ic"><use href="#i-plus"/></svg> 새 메모
+          </button>
+        </div>
+        <ul class="memolist" id="memoList"></ul>
+        <p class="tiny-note">메모를 누르면 바로 적을 수 있어요. 왼쪽으로 밀거나 휴지통을 누르면 지워져요.</p>
+      </div>
     </section>
 
     <!-- ============ 꾸미기 ============ -->
@@ -336,6 +352,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
